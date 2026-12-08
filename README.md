@@ -1,0 +1,39 @@
+<p align="center">
+  <img src="assets/logo/toro-app-icon.png" alt="Toro App Icon — Obsidian Ember" width="160" />
+</p>
+
+<h1 align="center">Toro</h1>
+
+<p align="center">
+  <strong>Personal all-in-one strength, running, and future Ironman training app.</strong><br/>
+  Native SwiftUI on iOS · Laravel Go + Inertia.js on Desktop · Remote MCP Server for AI Coaching
+</p>
+
+---
+
+## Why Toro?
+
+Paid training apps like **Runna** and **MacroFactor Workouts** have great UX and domain logic, but they are expensive (~$32/mo combined) and siloed—neither knows you squatted heavy yesterday before today's tempo run, or that you're building toward an Ironman.
+
+**Toro** is a personal, single-user training hub designed for hybrid athletes:
+- **Strength & hypertrophy** (MacroFactor Workouts style): structured programs, gym profiles, RIR logging, rest timers, and smart auto-progression.
+- **Structured running** (Runna style): personalized training blocks, interval/tempo/long-run workouts, pocket GPS tracking, and live audio pace cues over your music.
+- **Ironman-ready**: unified multi-sport schema (`lift`, `run`, `bike`, `swim`, `brick`) so triathlon training plugs in cleanly later.
+- **AI-native via MCP**: connect Toro directly to AI agents so your agent acts as both your hybrid coach (reading logs, building/adjusting plans inside safe guardrails) and your developer (reading in-app bug/feedback reports).
+- **In-app feedback loop**: capture bugs, UX friction, and feature ideas mid-workout straight into your backlog.
+
+## Stack
+
+| Layer | Technology | Role |
+|---|---|---|
+| **Backend + DB** | [Laravel Go](https://laravel.com/blog/introducing-laravel-for-go) (SQLite / Postgres) | Single Go binary: ORM, migrations, auth, queues, REST API (`/api/*`) |
+| **Desktop & Landing** | **Inertia.js** (React/TS) served by Laravel Go | Multi-week calendar, volume/pace/load charts, plan editor, feedback triage |
+| **Mobile App** | **Native SwiftUI** (iOS, TestFlight) | Offline-first gym logger, Live Activities (Dynamic Island), pocket GPS + audio coaching, HealthKit |
+| **Agent Integration** | **Go MCP SDK** (`modelcontextprotocol/go-sdk`) | Mounted at `/mcp` inside the same Laravel Go binary (Streamable HTTP + bearer auth) |
+
+## Docs
+
+- [`SPEC.md`](SPEC.md) — Full product, architecture, data model, MCP tool contract, and phased roadmap.
+- [`DESIGN.md`](DESIGN.md) — **Obsidian Ember** color palette, typography, and **Toro** mascot guidelines.
+- [`assets/logo/toro-app-icon.png`](assets/logo/toro-app-icon.png) — Selected Obsidian Ember app icon concept.
+- **GitHub Issues** — Full breakdown of epics and build tasks (no code uploaded yet).
