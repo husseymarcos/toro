@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"go.laravel.com/date"
-	"go.laravel.com/db"
 	"uuid"
 
 	"app/models"
@@ -267,17 +266,50 @@ func loadExercises(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]models.E
 	return out, nil
 }
 
+// Detail is one workout loaded once with everything read
+// surfaces report about it: the workout row with its children,
+// its endurance telemetry when one was recorded (endurance
+// disciplines only), and its derived Summary. Detail computes
+// the summary from the already-loaded row and telemetry instead
+// of loading the workout (and telemetry) a second time.
+type Detail struct {
+	Workout   models.Workout
+	Telemetry *models.EnduranceTelemetry
+	Summary   Summary
+}
+
 // Summary computes the derived summary for one workout from live
 // rows only. Lift workouts get volume, weighted muscle sets,
 // estimates, records versus prior history, and
 // ISO-week muscle sets. Other disciplines carry no strength data;
 // their distance and pace pass through from telemetry when present.
 func (s *Service) Summary(ctx context.Context, workoutID uuid.UUID) (Summary, error) {
-	row, err := s.Get(ctx, workoutID)
+	detail, err := s.Detail(ctx, workoutID)
 	if err != nil {
 		return Summary{}, err
 	}
 
+	return detail.Summary, nil
+}
+
+// Detail loads a workout once and computes its summary from
+// that loaded row (and telemetry, loaded once for endurance
+// disciplines), so callers such as MCP workout detail never
+// pay for a second Get through Summary.
+func (s *Service) Detail(ctx context.Context, workoutID uuid.UUID) (Detail, error) {
+	row, err := s.Get(ctx, workoutID)
+	if err != nil {
+		return Detail{}, err
+	}
+
+	return s.detailFor(ctx, row)
+}
+
+// detailFor computes the summary for an already-loaded workout.
+// Endurance telemetry loads here exactly once and is returned
+// alongside the summary, so distance and pace are never read
+// twice.
+func (s *Service) detailFor(ctx context.Context, row models.Workout) (Detail, error) {
 	summary := Summary{
 		WorkoutID:         row.ID,
 		Discipline:        row.Discipline,
@@ -293,18 +325,23 @@ func (s *Service) Summary(ctx context.Context, workoutID uuid.UUID) (Summary, er
 		WeekMuscleSets:    map[string]float64{},
 	}
 	if row.Discipline != models.DisciplineLift {
-		if err := fillTelemetry(ctx, row.ID, &summary); err != nil {
-			return Summary{}, err
+		record, err := s.Telemetry(ctx, row.ID)
+		if err != nil {
+			return Detail{}, err
+		}
+		if record != nil {
+			summary.TotalDistanceM = record.DistanceM
+			summary.AvgPaceSecKm = record.AvgPaceSecKm
 		}
 
-		return summary, nil
+		return Detail{Workout: row, Telemetry: record, Summary: summary}, nil
 	}
 
 	volume := 0.0
 	statsByExercise := map[uuid.UUID]*exerciseStats{}
 	exercisesByID, err := loadExercises(ctx, distinctSlotExercises(row.WorkoutExercises))
 	if err != nil {
-		return Summary{}, err
+		return Detail{}, err
 	}
 	primaryVolume := map[string]*MuscleGroupVolume{}
 	for _, slot := range row.WorkoutExercises {
@@ -368,17 +405,17 @@ func (s *Service) Summary(ctx context.Context, workoutID uuid.UUID) (Summary, er
 
 	prior, err := priorStats(ctx, row, exerciseIDsOf(statsByExercise))
 	if err != nil {
-		return Summary{}, err
+		return Detail{}, err
 	}
 	summary.PRs = recordsBeaten(statsByExercise, exercisesByID, prior)
 
 	weekSets, err := weekMuscleSets(ctx, row, exercisesByID)
 	if err != nil {
-		return Summary{}, err
+		return Detail{}, err
 	}
 	summary.WeekMuscleSets = weekSets
 
-	return summary, nil
+	return Detail{Workout: row, Summary: summary}, nil
 }
 
 func distinctSlotExercises(slots []models.WorkoutExercise) []uuid.UUID {
@@ -404,23 +441,6 @@ func exerciseIDsOf(stats map[uuid.UUID]*exerciseStats) []uuid.UUID {
 	})
 
 	return out
-}
-
-// fillTelemetry copies a non-lift workout's recorded distance and
-// average pace into the summary; no telemetry means both stay null.
-func fillTelemetry(ctx context.Context, workoutID uuid.UUID, summary *Summary) error {
-	row, err := models.Query[models.EnduranceTelemetry]().WhereEq("workout_id", workoutID).First(ctx)
-	if err != nil {
-		if db.IsNotFound(err) {
-			return nil
-		}
-
-		return err
-	}
-	summary.TotalDistanceM = row.DistanceM
-	summary.AvgPaceSecKm = row.AvgPaceSecKm
-
-	return nil
 }
 
 // priorStats folds the countable sets of every live workout

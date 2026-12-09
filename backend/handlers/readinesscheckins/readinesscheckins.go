@@ -19,6 +19,8 @@ import (
 	"go.laravel.com/web"
 
 	"app/models"
+	"app/services"
+	readinesssvc "app/services/readinesscheckins"
 )
 
 // upsertForm is the PUT payload: writable fields plus the client's
@@ -71,8 +73,7 @@ var allowedUpsertKeys = map[string]bool{
 // start_date/end_date, matching training-block field names) filter
 // on the check-in date inclusively.
 func List(r *web.Request) *web.Response {
-	query := models.QueryWithTrashed[models.ReadinessCheckin]().
-		OrderBy("updated_at").OrderBy("id")
+	filters := readinesssvc.ListFilters{}
 
 	if raw := r.URL.Query().Get("updated_since"); raw != "" {
 		since, err := time.Parse(time.RFC3339, raw)
@@ -81,7 +82,7 @@ func List(r *web.Request) *web.Response {
 				"updated_since": {"The updated since field must be a valid RFC 3339 timestamp."},
 			})
 		}
-		query = query.WhereGe("updated_at", since)
+		filters.UpdatedSince = &since
 	}
 
 	from, present, fail := queryDate(r, "from_date", "start_date")
@@ -89,7 +90,7 @@ func List(r *web.Request) *web.Response {
 		return fail
 	}
 	if present {
-		query = query.WhereGe("date", from)
+		filters.From = &from
 	}
 
 	to, present, fail := queryDate(r, "to_date", "end_date")
@@ -97,10 +98,10 @@ func List(r *web.Request) *web.Response {
 		return fail
 	}
 	if present {
-		query = query.WhereLe("date", to)
+		filters.To = &to
 	}
 
-	rows, err := query.Get(r)
+	rows, err := services.From(r).ReadinessCheckins.List(r, filters)
 	if err != nil {
 		return web.Fail(err)
 	}
