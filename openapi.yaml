@@ -6061,10 +6061,16 @@ components:
           - max_weight_kg
           - estimated_one_rm_kg
           - total_volume_kg
+          - max_reps_at_weight
           description: Which metric set the record.
         value:
           type: number
-          description: Record value in the metric's unit (kg).
+          description: Record value in the metric's unit (kg, or reps for max_reps_at_weight).
+        weight_kg:
+          type:
+          - number
+          - 'null'
+          description: Weight the record repetitions were performed at. Present only for max_reps_at_weight.
     EstimatedOneRM:
       type: object
       required:
@@ -6125,22 +6131,37 @@ components:
           - number
           - 'null'
           minimum: 0
-          description: Sum of weight × reps over working sets. Lift workouts only; null otherwise.
+          description: Sum of weight × reps over countable sets (performed sets of all types except warm-up). Lift workouts only; null otherwise.
         muscle_group_volume:
           type: array
           items:
             $ref: '#/components/schemas/MuscleGroupVolume'
           description: Volume per primary muscle group. Lift workouts only; empty otherwise.
+        muscle_sets:
+          type: object
+          additionalProperties:
+            type: number
+          description: Weighted working sets per muscle (primary 1.0, secondary 0.5 per set; warm-up and unperformed sets excluded). Lift workouts only; empty otherwise.
         personal_records:
           type: array
           items:
             $ref: '#/components/schemas/PersonalRecord'
-          description: Records set by this workout. Empty when none.
+          description: Records set by this workout versus all prior history. Empty when none.
         estimated_one_rm:
           type: array
           items:
             $ref: '#/components/schemas/EstimatedOneRM'
           description: Per-exercise 1RM estimates from this workout. Lift workouts only.
+        e1rm:
+          type: object
+          additionalProperties:
+            type: number
+          description: Best Epley estimated 1RM in kg per exercise id, from this workout's performed working sets. Lift workouts only; empty otherwise.
+        week_muscle_sets:
+          type: object
+          additionalProperties:
+            type: number
+          description: Weighted working sets per muscle across the workout's ISO week (scheduled date, else start date), warm-up and unperformed sets excluded. Lift workouts only; empty otherwise.
         total_distance_m:
           type:
           - number
