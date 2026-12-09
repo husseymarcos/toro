@@ -75,6 +75,16 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Get("/shoes/{id}", shoes.Show).Where("id", routing.UUID)
 		route.Delete("/shoes/{id}", shoes.Destroy).Where("id", routing.UUID)
 
+		route.Get("/endurance-telemetry", workouts.ListTelemetry)
+		route.Put("/endurance-telemetry/{id}", workouts.UpsertTelemetry).Where("id", routing.UUID)
+		route.Get("/endurance-telemetry/{id}", workouts.ShowTelemetry).Where("id", routing.UUID)
+		route.Delete("/endurance-telemetry/{id}", workouts.DestroyTelemetry).Where("id", routing.UUID)
+
+		// Nested telemetry upload under its workout: the same
+		// record the standalone resource serves, addressed by
+		// the workout that owns it (issue #39 brief).
+		route.Put("/workouts/{id}/telemetry", workouts.UpsertWorkoutTelemetry).Where("id", routing.UUID)
+
 		route.Get("/endurance-steps", workouts.ListSteps)
 		route.Put("/endurance-steps/{id}", workouts.UpsertStep).Where("id", routing.UUID)
 		route.Get("/endurance-steps/{id}", workouts.ShowStep).Where("id", routing.UUID)
