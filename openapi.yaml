@@ -1461,9 +1461,39 @@ paths:
       description: 'Delta pull (ADR-0001): returns every row changed at or after `updated_since` (inclusive), soft-deleted
         rows included. Omit `updated_since` for a full pull. Clients persist the newest `updated_at` seen, pass
         it back on the next sync, and apply results idempotently keyed by `id` (boundary rows may repeat across
-        pulls). Single-user data set; no pagination in v1.'
+        pulls). Single-user data set; no pagination in v1.
+
+        Library browse filters (issue #23) narrow the pull further and apply together: `q` searches the name
+        (case-insensitive substring), `muscle` matches the primary muscle or any secondary muscle
+        (case-insensitive), and `gym_profile_id` keeps only exercises whose equipment is available in that gym
+        profile (an exercise with no equipment or bodyweight equipment is available everywhere; any other
+        equipment must be listed in the profile). A browse-only pull (no `updated_since`) excludes soft-deleted
+        rows so searches never offer deleted exercises; a delta pull (`updated_since` present) keeps tombstones
+        per ADR-0001, still narrowed by the filters, so a client syncing a filtered list still learns about
+        deletions. An unknown or soft-deleted `gym_profile_id` fails validation.'
       parameters:
       - $ref: '#/components/parameters/UpdatedSince'
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Case-insensitive substring matched against the exercise name.
+      - name: muscle
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Muscle group to match (case-insensitive) against the primary muscle or any secondary
+          muscle, e.g. "Chest".
+      - name: gym_profile_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+        description: Gym profile whose available equipment filters the results. Unknown or soft-deleted ids
+          fail validation with 400.
       responses:
         '200':
           description: Changed exercises, including soft-deleted rows.
@@ -1516,10 +1546,10 @@ paths:
               id: d1111111-1111-4111-8111-111111111111
               name: Commercial Gym
               equipment:
-              - Barbell
-              - Squat rack
-              - Dumbbells 2.5–50 kg
-              - Cable station
+              - barbell
+              - dumbbell
+              - cable
+              - machine
               client_updated_at: '2026-12-09T09:30:00Z'
       responses:
         '200':
@@ -1532,10 +1562,10 @@ paths:
                 id: d1111111-1111-4111-8111-111111111111
                 name: Commercial Gym
                 equipment:
-                - Barbell
-                - Squat rack
-                - Dumbbells 2.5–50 kg
-                - Cable station
+                - barbell
+                - dumbbell
+                - cable
+                - machine
                 created_at: '2026-12-09T08:05:00Z'
                 updated_at: '2026-12-09T09:31:00Z'
                 deleted_at: null
@@ -1550,10 +1580,10 @@ paths:
                 id: d1111111-1111-4111-8111-111111111111
                 name: Commercial Gym
                 equipment:
-                - Barbell
-                - Squat rack
-                - Dumbbells 2.5–50 kg
-                - Cable station
+                - barbell
+                - dumbbell
+                - cable
+                - machine
                 created_at: '2026-12-09T08:05:00Z'
                 updated_at: '2026-12-09T09:31:00Z'
                 deleted_at: null
@@ -1582,10 +1612,10 @@ paths:
                 id: d1111111-1111-4111-8111-111111111111
                 name: Commercial Gym
                 equipment:
-                - Barbell
-                - Squat rack
-                - Dumbbells 2.5–50 kg
-                - Cable station
+                - barbell
+                - dumbbell
+                - cable
+                - machine
                 created_at: '2026-12-09T08:05:00Z'
                 updated_at: '2026-12-09T09:31:00Z'
                 deleted_at: null
@@ -1621,10 +1651,10 @@ paths:
                 id: d1111111-1111-4111-8111-111111111111
                 name: Commercial Gym
                 equipment:
-                - Barbell
-                - Squat rack
-                - Dumbbells 2.5–50 kg
-                - Cable station
+                - barbell
+                - dumbbell
+                - cable
+                - machine
                 created_at: '2026-12-09T08:05:00Z'
                 updated_at: '2026-12-09T10:00:00Z'
                 deleted_at: '2026-12-09T10:00:00Z'
@@ -1658,10 +1688,10 @@ paths:
               - id: d1111111-1111-4111-8111-111111111111
                 name: Commercial Gym
                 equipment:
-                - Barbell
-                - Squat rack
-                - Dumbbells 2.5–50 kg
-                - Cable station
+                - barbell
+                - dumbbell
+                - cable
+                - machine
                 created_at: '2026-12-09T08:05:00Z'
                 updated_at: '2026-12-09T09:31:00Z'
                 deleted_at: null
@@ -3462,6 +3492,7 @@ paths:
                 name: Nike Pegasus 41
                 retired_at: null
                 start_km: 0
+                total_km: 0
                 created_at: '2026-12-09T08:05:00Z'
                 updated_at: '2026-12-09T09:31:00Z'
                 deleted_at: null
@@ -3477,6 +3508,7 @@ paths:
                 name: Nike Pegasus 41
                 retired_at: null
                 start_km: 0
+                total_km: 0
                 created_at: '2026-12-09T08:05:00Z'
                 updated_at: '2026-12-09T09:31:00Z'
                 deleted_at: null
@@ -3506,6 +3538,7 @@ paths:
                 name: Nike Pegasus 41
                 retired_at: null
                 start_km: 0
+                total_km: 0
                 created_at: '2026-12-09T08:05:00Z'
                 updated_at: '2026-12-09T09:31:00Z'
                 deleted_at: null
@@ -3542,6 +3575,7 @@ paths:
                 name: Nike Pegasus 41
                 retired_at: null
                 start_km: 0
+                total_km: 0
                 created_at: '2026-12-09T08:05:00Z'
                 updated_at: '2026-12-09T10:00:00Z'
                 deleted_at: '2026-12-09T10:00:00Z'
@@ -3576,6 +3610,7 @@ paths:
                 name: Nike Pegasus 41
                 retired_at: null
                 start_km: 0
+                total_km: 0
                 created_at: '2026-12-09T08:05:00Z'
                 updated_at: '2026-12-09T09:31:00Z'
                 deleted_at: null
@@ -4550,7 +4585,7 @@ components:
           type:
           - string
           - 'null'
-          description: Equipment needed, e.g. "Barbell"; null when bodyweight/no equipment.
+          description: Equipment needed, e.g. "Barbell"; null when bodyweight/no equipment. Seeded library rows use the normalized vocabulary (barbell, dumbbell, cable, machine, bodyweight, kettlebell, band, smith_machine, medicine_ball, exercise_ball, foam_roll, ez_curl_bar, other); gym profiles list the same tags.
         cue_notes:
           type:
           - string
@@ -4631,7 +4666,7 @@ components:
           type:
           - string
           - 'null'
-          description: Equipment needed, e.g. "Barbell"; null when bodyweight/no equipment.
+          description: Equipment needed, e.g. "Barbell"; null when bodyweight/no equipment. Seeded library rows use the normalized vocabulary (barbell, dumbbell, cable, machine, bodyweight, kettlebell, band, smith_machine, medicine_ball, exercise_ball, foam_roll, ez_curl_bar, other); gym profiles list the same tags.
         cue_notes:
           type:
           - string
@@ -4675,7 +4710,9 @@ components:
           items:
             type: string
           description: Equipment available at this gym (stored as equipment_json per SPEC §4). Filters exercise
-            swaps to what is on hand.
+            swaps to what is on hand. Use the normalized equipment vocabulary of seeded exercises
+            (barbell, dumbbell, cable, machine, bodyweight, kettlebell, band, smith_machine,
+            medicine_ball, exercise_ball, foam_roll, ez_curl_bar, other) so seeded rows match.
         created_at:
           type: string
           format: date-time
@@ -4700,10 +4737,10 @@ components:
         id: d1111111-1111-4111-8111-111111111111
         name: Commercial Gym
         equipment:
-        - Barbell
-        - Squat rack
-        - Dumbbells 2.5–50 kg
-        - Cable station
+        - barbell
+        - dumbbell
+        - cable
+        - machine
         created_at: '2026-12-09T08:05:00Z'
         updated_at: '2026-12-09T09:31:00Z'
         deleted_at: null
@@ -4730,7 +4767,9 @@ components:
           items:
             type: string
           description: Equipment available at this gym (stored as equipment_json per SPEC §4). Filters exercise
-            swaps to what is on hand.
+            swaps to what is on hand. Use the normalized equipment vocabulary of seeded exercises
+            (barbell, dumbbell, cable, machine, bodyweight, kettlebell, band, smith_machine,
+            medicine_ball, exercise_ball, foam_roll, ez_curl_bar, other) so seeded rows match.
         client_updated_at:
           type: string
           format: date-time
@@ -5819,11 +5858,13 @@ components:
       additionalProperties: false
     Shoe:
       type: object
-      description: 'A running shoe. Mileage is derived: start_km plus every endurance workout distance recorded
-        with workouts.shoe_id pointing here.'
+      description: 'A running shoe. Mileage is derived and returned as `total_km`: `start_km` plus the
+        recorded distances of every completed run workout with `workouts.shoe_id` pointing here (from
+        endurance telemetry).'
       required:
       - id
       - name
+      - total_km
       - created_at
       - updated_at
       - deleted_at
@@ -5848,6 +5889,12 @@ components:
           minimum: 0
           description: Kilometres already on the shoe before Toro tracked it (imported offset). Current mileage
             = start_km + summed endurance workout distances with this shoe_id.
+        total_km:
+          type: number
+          minimum: 0
+          description: Computed on read, never stored and not accepted on upsert. Total mileage = `start_km`
+            plus the summed distances (in kilometres) of completed run workouts whose `shoe_id` points
+            here, taken from their recorded endurance telemetry. Always present in responses.
         created_at:
           type: string
           format: date-time
@@ -5873,6 +5920,7 @@ components:
         name: Nike Pegasus 41
         retired_at: null
         start_km: 0
+        total_km: 0
         created_at: '2026-12-09T08:05:00Z'
         updated_at: '2026-12-09T09:31:00Z'
         deleted_at: null

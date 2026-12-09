@@ -6,8 +6,11 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
+	"app/handlers/exercises"
 	"app/handlers/feedback"
+	"app/handlers/gymprofiles"
 	"app/handlers/readinesscheckins"
+	"app/handlers/shoes"
 	"app/handlers/trainingblocks"
 	"app/handlers/workouts"
 	"app/services/apitokens"
@@ -49,6 +52,21 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Put("/workout-sets/{id}", workouts.UpsertSet).Where("id", routing.UUID)
 		route.Get("/workout-sets/{id}", workouts.ShowSet).Where("id", routing.UUID)
 		route.Delete("/workout-sets/{id}", workouts.DestroySet).Where("id", routing.UUID)
+
+		route.Get("/exercises", exercises.List)
+		route.Put("/exercises/{id}", exercises.Upsert).Where("id", routing.UUID)
+		route.Get("/exercises/{id}", exercises.Show).Where("id", routing.UUID)
+		route.Delete("/exercises/{id}", exercises.Destroy).Where("id", routing.UUID)
+
+		route.Get("/gym-profiles", gymprofiles.List)
+		route.Put("/gym-profiles/{id}", gymprofiles.Upsert).Where("id", routing.UUID)
+		route.Get("/gym-profiles/{id}", gymprofiles.Show).Where("id", routing.UUID)
+		route.Delete("/gym-profiles/{id}", gymprofiles.Destroy).Where("id", routing.UUID)
+
+		route.Get("/shoes", shoes.List)
+		route.Put("/shoes/{id}", shoes.Upsert).Where("id", routing.UUID)
+		route.Get("/shoes/{id}", shoes.Show).Where("id", routing.UUID)
+		route.Delete("/shoes/{id}", shoes.Destroy).Where("id", routing.UUID)
 
 		route.Get("/endurance-steps", workouts.ListSteps)
 		route.Put("/endurance-steps/{id}", workouts.UpsertStep).Where("id", routing.UUID)
