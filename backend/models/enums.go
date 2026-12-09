@@ -52,6 +52,16 @@ const (
 )
 
 const (
+	SwimEnvironmentPool      = "pool"
+	SwimEnvironmentOpenWater = "open_water"
+)
+
+const (
+	BikeEnvironmentIndoor  = "indoor"
+	BikeEnvironmentOutdoor = "outdoor"
+)
+
+const (
 	FeedbackStatusOpen       = "open"
 	FeedbackStatusInProgress = "in_progress"
 	FeedbackStatusDone       = "done"

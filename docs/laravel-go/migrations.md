@@ -54,3 +54,32 @@ query builder), skip transactions per-migration, and branch per database.
   package migrations can ship with installed packages.
 - Squashing: `schema:dump` writes a schema dump under `database/schema/` so
   fresh installs skip the whole migration history.
+
+Toro note (issue #61): Laravel Go has no rollback/`migrate:down`, so
+reversing a migration means running its drops explicitly. For
+`000013_add_triathlon_fields_to_workouts_table` and
+`000014_create_brick_legs_table` the SQLite reversal is covered by
+`TestTriathlonMigrationDownOnSQLite` in
+`backend/tests/feature/triathlon_test.go` (schema-builder drops
+with foreign-key checks off, outside a transaction). On PostgreSQL
+the equivalent reversal is:
+
+```sql
+drop table brick_legs;
+alter table workouts
+  drop constraint workouts_swim_pool_length_m_check,
+  drop constraint workouts_swim_pace_sec_per_100m_check,
+  drop constraint workouts_bike_avg_power_w_check,
+  drop constraint workouts_bike_normalized_power_w_check,
+  drop constraint workouts_bike_avg_cadence_rpm_check,
+  drop constraint workouts_bike_tss_check;
+alter table workouts
+  drop column fueling_notes, drop column swim_pool_length_m,
+  drop column swim_environment, drop column swim_pace_sec_per_100m,
+  drop column bike_avg_power_w, drop column bike_normalized_power_w,
+  drop column bike_avg_cadence_rpm, drop column bike_environment,
+  drop column bike_tss;
+```
+
+(Verified against Postgres 17 and SQLite with the #61 change;
+enum check constraints drop automatically with their columns.)

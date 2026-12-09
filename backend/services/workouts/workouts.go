@@ -91,27 +91,54 @@ type StepInput struct {
 	ClientUpdatedAt time.Time
 }
 
+// LegInput is one brick leg as written by a sync upsert.
+type LegInput struct {
+	ID                uuid.UUID
+	WorkoutID         uuid.UUID
+	LegIndex          int64
+	Discipline        string
+	TransitionTimeSec *int64
+	ClientUpdatedAt   time.Time
+}
+
 // WorkoutInput is a full workout aggregate as written by one sync
-// upsert: the parent row, its exercise slots with sets, and its
-// endurance steps.
+// upsert: the parent row, its exercise slots with sets, its
+// endurance steps, and (for brick workouts) its brick legs. Legs
+// reconcile only when LegsPresent: the contract keeps brick_legs
+// optional on input so pre-triathlon clients that omit it leave
+// stored legs untouched, while a present array (possibly empty)
+// reconciles exactly like steps.
 type WorkoutInput struct {
-	ID              uuid.UUID
-	BlockID         *uuid.UUID
-	Discipline      string
-	Title           string
-	ScheduledDate   *date.Date
-	Status          string
-	StartedAt       *time.Time
-	EndedAt         *time.Time
-	DurationSec     *int64
-	RPE             *float64
-	Notes           *string
-	ExternalSource  *string
-	ExternalID      *string
-	ShoeID          *uuid.UUID
+	ID             uuid.UUID
+	BlockID        *uuid.UUID
+	Discipline     string
+	Title          string
+	ScheduledDate  *date.Date
+	Status         string
+	StartedAt      *time.Time
+	EndedAt        *time.Time
+	DurationSec    *int64
+	RPE            *float64
+	Notes          *string
+	FuelingNotes   *string
+	ExternalSource *string
+	ExternalID     *string
+	ShoeID         *uuid.UUID
+
+	SwimPoolLengthM      *float64
+	SwimEnvironment      *string
+	SwimPaceSecPer100m   *float64
+	BikeAvgPowerW        *float64
+	BikeNormalizedPowerW *float64
+	BikeAvgCadenceRpm    *float64
+	BikeEnvironment      *string
+	BikeTSS              *float64
+
 	ClientUpdatedAt time.Time
 	Exercises       []ExerciseInput
 	Steps           []StepInput
+	Legs            []LegInput
+	LegsPresent     bool
 }
 
 // ListFilters narrows a List call. UpdatedSince turns the call into
@@ -146,7 +173,7 @@ func (s *Service) List(ctx context.Context, filters ListFilters) ([]models.Worko
 	}
 
 	rows, err := q.OrderBy("updated_at").OrderBy("id").
-		With("workout_exercises.workout_sets", "steps").
+		With("workout_exercises.workout_sets", "steps", "brick_legs").
 		Get(ctx)
 	if err != nil {
 		return nil, err
@@ -177,9 +204,10 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (models.Workout, error)
 }
 
 // loadWorkoutChildren eager-loads a workout's live exercises with
-// their live sets and its live steps, in position order.
+// their live sets, its live steps, and its live brick legs, in
+// position order.
 func loadWorkoutChildren(ctx context.Context, row *models.Workout) error {
-	return model.Load(ctx, row, "workout_exercises.workout_sets", "steps")
+	return model.Load(ctx, row, "workout_exercises.workout_sets", "steps", "brick_legs")
 }
 
 // errConcurrentInsert marks a lost insert race: another transaction
@@ -215,6 +243,13 @@ func lockStep(ctx context.Context, id uuid.UUID) (models.EnduranceStep, error) {
 		First(ctx)
 }
 
+func lockLeg(ctx context.Context, id uuid.UUID) (models.BrickLeg, error) {
+	return model.Query[models.BrickLeg]().
+		WhereEq("id", id).
+		LockForUpdate().
+		First(ctx)
+}
+
 // normalizeTime truncates t to the connection's timestamp precision,
 // so a replayed client_updated_at compares equal to its stored form.
 func normalizeTime(ctx context.Context, t time.Time) time.Time {
@@ -231,6 +266,9 @@ func normalizeWorkoutInput(ctx context.Context, in *WorkoutInput) {
 	}
 	for i := range in.Steps {
 		in.Steps[i].ClientUpdatedAt = normalizeTime(ctx, in.Steps[i].ClientUpdatedAt)
+	}
+	for i := range in.Legs {
+		in.Legs[i].ClientUpdatedAt = normalizeTime(ctx, in.Legs[i].ClientUpdatedAt)
 	}
 }
 

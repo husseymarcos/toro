@@ -288,3 +288,94 @@ func DestroyStep(r *web.Request) *web.Response {
 
 	return web.JSON(stepDTO(row))
 }
+
+func ListLegs(r *web.Request) *web.Response {
+	updatedSince, resp := queryTime(r.URL.Query(), "updated_since")
+	if resp != nil {
+		return resp
+	}
+
+	rows, err := services.From(r).Workouts.ListLegs(r, updatedSince)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return web.JSON(legListDTO(rows))
+}
+
+func ShowLeg(r *web.Request) *web.Response {
+	id, ok := pathID(r)
+	if !ok {
+		return notFound()
+	}
+
+	row, err := services.From(r).Workouts.GetLeg(r, id)
+	if err != nil {
+		return fail(err)
+	}
+
+	return web.JSON(legDTO(row))
+}
+
+func UpsertLeg(r *web.Request) *web.Response {
+	id, ok := pathID(r)
+	if !ok {
+		return notFound()
+	}
+
+	form, err := r.Validate[legForm]()
+	if err != nil {
+		return fail(err)
+	}
+	if fields := unknownFlatFields(r, legKeys); len(fields) > 0 {
+		return validationFailed(fields)
+	}
+
+	bodyID, parseErr := uuid.Parse(form.ID)
+	if parseErr != nil {
+		return validationFailed(map[string][]string{
+			"id": {"The id field must be a valid UUID."},
+		})
+	}
+	if bodyID != id {
+		return validationFailed(map[string][]string{
+			"id": {"The id field must match the id in the path."},
+		})
+	}
+
+	convFields := map[string][]string{}
+	in := legInput(form, "", convFields)
+	if len(convFields) > 0 {
+		return validationFailed(convFields)
+	}
+
+	row, created, err := services.From(r).Workouts.UpsertLeg(r, in)
+	if err != nil {
+		return fail(err)
+	}
+
+	if created {
+		return web.Created(legDTO(row))
+	}
+
+	return web.JSON(legDTO(row))
+}
+
+func DestroyLeg(r *web.Request) *web.Response {
+	id, ok := pathID(r)
+	if !ok {
+		return notFound()
+	}
+
+	clientUpdatedAt, resp := queryClientTime(r.URL.Query())
+	if resp != nil {
+		return resp
+	}
+
+	row, err := services.From(r).Workouts.DeleteLeg(r, id, clientUpdatedAt)
+	if err != nil {
+		return fail(err)
+	}
+
+	return web.JSON(legDTO(row))
+}

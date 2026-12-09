@@ -171,6 +171,16 @@ func collectAffectedWorkouts(ctx context.Context, in WorkoutInput) ([]uuid.UUID,
 		}
 		ids = append(ids, row.WorkoutID)
 	}
+	for _, leg := range in.Legs {
+		row, err := models.FindWithTrashed[models.BrickLeg](ctx, leg.ID)
+		if err != nil {
+			if !db.IsNotFound(err) {
+				return nil, err
+			}
+			continue
+		}
+		ids = append(ids, row.WorkoutID)
+	}
 
 	return ids, nil
 }
@@ -202,20 +212,31 @@ func (s *Service) reconcileWorkout(ctx context.Context, in WorkoutInput) (bool, 
 	parentWon := false
 	if !parentExists {
 		parent = models.Workout{
-			ID:              in.ID,
-			BlockID:         in.BlockID,
-			Discipline:      in.Discipline,
-			Title:           in.Title,
-			ScheduledDate:   in.ScheduledDate,
-			Status:          in.Status,
-			StartedAt:       in.StartedAt,
-			EndedAt:         in.EndedAt,
-			DurationSec:     in.DurationSec,
-			RPE:             in.RPE,
-			Notes:           in.Notes,
-			ExternalSource:  in.ExternalSource,
-			ExternalID:      in.ExternalID,
-			ShoeID:          in.ShoeID,
+			ID:             in.ID,
+			BlockID:        in.BlockID,
+			Discipline:     in.Discipline,
+			Title:          in.Title,
+			ScheduledDate:  in.ScheduledDate,
+			Status:         in.Status,
+			StartedAt:      in.StartedAt,
+			EndedAt:        in.EndedAt,
+			DurationSec:    in.DurationSec,
+			RPE:            in.RPE,
+			Notes:          in.Notes,
+			FuelingNotes:   in.FuelingNotes,
+			ExternalSource: in.ExternalSource,
+			ExternalID:     in.ExternalID,
+			ShoeID:         in.ShoeID,
+
+			SwimPoolLengthM:      in.SwimPoolLengthM,
+			SwimEnvironment:      in.SwimEnvironment,
+			SwimPaceSecPer100m:   in.SwimPaceSecPer100m,
+			BikeAvgPowerW:        in.BikeAvgPowerW,
+			BikeNormalizedPowerW: in.BikeNormalizedPowerW,
+			BikeAvgCadenceRpm:    in.BikeAvgCadenceRpm,
+			BikeEnvironment:      in.BikeEnvironment,
+			BikeTSS:              in.BikeTSS,
+
 			ClientUpdatedAt: in.ClientUpdatedAt,
 		}
 		if err := model.Create(ctx, &parent); err != nil {
@@ -234,9 +255,18 @@ func (s *Service) reconcileWorkout(ctx context.Context, in WorkoutInput) (bool, 
 		parent.DurationSec = in.DurationSec
 		parent.RPE = in.RPE
 		parent.Notes = in.Notes
+		parent.FuelingNotes = in.FuelingNotes
 		parent.ExternalSource = in.ExternalSource
 		parent.ExternalID = in.ExternalID
 		parent.ShoeID = in.ShoeID
+		parent.SwimPoolLengthM = in.SwimPoolLengthM
+		parent.SwimEnvironment = in.SwimEnvironment
+		parent.SwimPaceSecPer100m = in.SwimPaceSecPer100m
+		parent.BikeAvgPowerW = in.BikeAvgPowerW
+		parent.BikeNormalizedPowerW = in.BikeNormalizedPowerW
+		parent.BikeAvgCadenceRpm = in.BikeAvgCadenceRpm
+		parent.BikeEnvironment = in.BikeEnvironment
+		parent.BikeTSS = in.BikeTSS
 		parent.ClientUpdatedAt = in.ClientUpdatedAt
 		parent.DeletedAt = nil
 		if err := model.Save(ctx, &parent); err != nil {
@@ -245,7 +275,7 @@ func (s *Service) reconcileWorkout(ctx context.Context, in WorkoutInput) (bool, 
 		parentWon = true
 	}
 
-	_, affected, err := s.reconcileChildren(ctx, in, now, locked)
+	_, affected, err := s.reconcileChildren(ctx, in, parent.Discipline, now, locked)
 	if err != nil {
 		return false, err
 	}
@@ -294,8 +324,11 @@ func sortedIDs(set map[uuid.UUID]bool) []uuid.UUID {
 // (a move's source, and the true owner when an exercise move loses
 // but its set wins). locked is the pre-locked workout set from
 // reconcileWorkout; ownership is revalidated against it after the
-// child locks are taken.
-func (s *Service) reconcileChildren(ctx context.Context, in WorkoutInput, now time.Time, locked map[uuid.UUID]bool) (bool, map[uuid.UUID]bool, error) {
+// child locks are taken. effectiveDiscipline is the parent
+// workout's discipline after this write's own parent reconcile
+// (the stored discipline when the parent write loses); brick-leg
+// validation runs against it.
+func (s *Service) reconcileChildren(ctx context.Context, in WorkoutInput, effectiveDiscipline string, now time.Time, locked map[uuid.UUID]bool) (bool, map[uuid.UUID]bool, error) {
 	// Load every stored child this write can touch: rows already
 	// under this workout (omission candidates) plus rows the
 	// payload names by id, which may currently sit under a
@@ -384,11 +417,35 @@ func (s *Service) reconcileChildren(ctx context.Context, in WorkoutInput, now ti
 		}
 	}
 
+	storedLegs, err := model.Query[models.BrickLeg]().
+		WhereEq("workout_id", in.ID).LockForUpdate().Get(ctx)
+	if err != nil {
+		return false, nil, err
+	}
+	legsByID := map[uuid.UUID]models.BrickLeg{}
+	for _, row := range storedLegs {
+		legsByID[row.ID] = row
+	}
+	payloadLegIDs := make([]uuid.UUID, 0, len(in.Legs))
+	for _, leg := range in.Legs {
+		payloadLegIDs = append(payloadLegIDs, leg.ID)
+	}
+	if len(payloadLegIDs) > 0 {
+		namedLegs, err := model.Query[models.BrickLeg]().
+			WhereIn("id", payloadLegIDs).LockForUpdate().Get(ctx)
+		if err != nil {
+			return false, nil, err
+		}
+		for _, row := range namedLegs {
+			legsByID[row.ID] = row
+		}
+	}
+
 	// Revalidate ownership now that the child locks are held: a
 	// concurrent move since the pre-lock read would leave some
 	// owner outside the locked set, and bumping it later could
 	// deadlock or miss. Retry the whole transaction instead.
-	if err := validateLockedOwnership(ctx, exercisesByID, setsByID, stepsByID, locked); err != nil {
+	if err := validateLockedOwnership(ctx, exercisesByID, setsByID, stepsByID, legsByID, locked); err != nil {
 		return false, nil, err
 	}
 	exerciseOwnerBefore := map[uuid.UUID]uuid.UUID{}
@@ -407,6 +464,10 @@ func (s *Service) reconcileChildren(ctx context.Context, in WorkoutInput, now ti
 	presentSteps := map[uuid.UUID]bool{}
 	for _, step := range in.Steps {
 		presentSteps[step.ID] = true
+	}
+	presentLegs := map[uuid.UUID]bool{}
+	for _, leg := range in.Legs {
+		presentLegs[leg.ID] = true
 	}
 
 	changed := false
@@ -533,14 +594,103 @@ func (s *Service) reconcileChildren(ctx context.Context, in WorkoutInput, now ti
 		affected[in.ID] = true
 	}
 
+	// Brick legs reconcile only when the payload carries the
+	// array: an absent brick_legs leaves stored legs untouched,
+	// while a present array (possibly empty) applies and
+	// tombstones omitted legs exactly like steps.
+	if in.LegsPresent {
+		for _, legIn := range in.Legs {
+			stored, exists := legsByID[legIn.ID]
+			row, applied, err := applyLeg(ctx, legIn, stored, exists)
+			if err != nil {
+				return false, nil, err
+			}
+			legsByID[legIn.ID] = row
+			changed = changed || applied
+			if applied {
+				if exists {
+					affected[stored.WorkoutID] = true
+				}
+				affected[legIn.WorkoutID] = true
+			}
+		}
+		for id, stored := range legsByID {
+			if presentLegs[id] || stored.WorkoutID != in.ID || !in.ClientUpdatedAt.After(stored.ClientUpdatedAt) {
+				continue
+			}
+			if err := tombstoneLegRow(ctx, &stored, in.ClientUpdatedAt, now); err != nil {
+				return false, nil, err
+			}
+			legsByID[id] = stored
+			changed = true
+			affected[in.ID] = true
+		}
+	}
+
+	// Brick sequence rules run on the final live rows (after
+	// last-write-wins and omission tombstones), against the
+	// parent's effective discipline: legs exist only on brick
+	// workouts, leg_index 0 is the bike leg and 1 the run leg,
+	// and no two live legs share an index. Empty and partial
+	// sequences stay valid for incremental sync. A violation
+	// rejects the whole write (the transaction rolls back).
+	liveLegs := make([]models.BrickLeg, 0, len(legsByID))
+	for _, leg := range legsByID {
+		if leg.WorkoutID == in.ID && leg.DeletedAt == nil {
+			liveLegs = append(liveLegs, leg)
+		}
+	}
+	if _, message := brickLegProblem(liveLegs, effectiveDiscipline); message != "" {
+		return false, nil, &ValidationError{Fields: map[string][]string{
+			"brick_legs": {message},
+		}}
+	}
+
 	return changed, affected, nil
+}
+
+// brickLegProblem reports the first brick-sequence problem in a
+// workout's final live legs: kind is "parent" (legs on a
+// non-brick workout), "index" (leg_index outside 0–1),
+// "discipline" (the leg at an index is the wrong sport), or
+// "duplicate" (two live legs at one index). Empty means valid;
+// partial sequences (one leg only) are valid.
+func brickLegProblem(live []models.BrickLeg, effectiveDiscipline string) (kind, message string) {
+	if len(live) == 0 {
+		return "", ""
+	}
+	if effectiveDiscipline != models.DisciplineBrick {
+		return "parent", "Brick legs require a brick workout."
+	}
+
+	seen := map[int64]bool{}
+	for _, leg := range live {
+		want := ""
+		switch leg.LegIndex {
+		case 0:
+			want = models.DisciplineBike
+		case 1:
+			want = models.DisciplineRun
+		default:
+			return "index", "A brick has a bike leg at leg_index 0 followed by a run leg at leg_index 1."
+		}
+		if seen[leg.LegIndex] {
+			return "duplicate", "The leg_index field is duplicated for this workout."
+		}
+		seen[leg.LegIndex] = true
+		if leg.Discipline != want {
+			return "discipline", "A brick has a bike leg at leg_index 0 followed by a run leg at leg_index 1."
+		}
+	}
+
+	return "", ""
 }
 
 // validateLockedOwnership checks every loaded child's current
 // owner against the pre-locked workout set. An owner outside the
 // set means a concurrent write moved the child after the pre-lock
 // read; the caller retries the whole transaction.
-func validateLockedOwnership(ctx context.Context, exercisesByID map[uuid.UUID]models.WorkoutExercise, setsByID map[uuid.UUID]models.WorkoutSet, stepsByID map[uuid.UUID]models.EnduranceStep, locked map[uuid.UUID]bool) error {
+func validateLockedOwnership(ctx context.Context, exercisesByID map[uuid.UUID]models.WorkoutExercise, setsByID map[uuid.UUID]models.WorkoutSet, stepsByID map[uuid.UUID]models.EnduranceStep, legsByID map[uuid.UUID]models.BrickLeg, locked map[uuid.UUID]bool) error {
 	for _, row := range exercisesByID {
 		if !locked[row.WorkoutID] {
 			return errOwnershipChanged
@@ -565,6 +715,11 @@ func validateLockedOwnership(ctx context.Context, exercisesByID map[uuid.UUID]mo
 		}
 	}
 	for _, row := range stepsByID {
+		if !locked[row.WorkoutID] {
+			return errOwnershipChanged
+		}
+	}
+	for _, row := range legsByID {
 		if !locked[row.WorkoutID] {
 			return errOwnershipChanged
 		}
@@ -703,6 +858,41 @@ func applyStep(ctx context.Context, in StepInput, stored models.EnduranceStep, e
 	return stored, true, nil
 }
 
+// applyLeg creates the brick leg, or replaces it in full when
+// strictly newer. It reports whether the row changed.
+func applyLeg(ctx context.Context, in LegInput, stored models.BrickLeg, exists bool) (models.BrickLeg, bool, error) {
+	if !exists {
+		row := models.BrickLeg{
+			ID:                in.ID,
+			WorkoutID:         in.WorkoutID,
+			LegIndex:          in.LegIndex,
+			Discipline:        in.Discipline,
+			TransitionTimeSec: in.TransitionTimeSec,
+			ClientUpdatedAt:   in.ClientUpdatedAt,
+		}
+		if err := model.Create(ctx, &row); err != nil {
+			return models.BrickLeg{}, false, err
+		}
+
+		return row, true, nil
+	}
+	if !in.ClientUpdatedAt.After(stored.ClientUpdatedAt) {
+		return stored, false, nil
+	}
+
+	stored.WorkoutID = in.WorkoutID
+	stored.LegIndex = in.LegIndex
+	stored.Discipline = in.Discipline
+	stored.TransitionTimeSec = in.TransitionTimeSec
+	stored.ClientUpdatedAt = in.ClientUpdatedAt
+	stored.DeletedAt = nil
+	if err := model.Save(ctx, &stored); err != nil {
+		return models.BrickLeg{}, false, err
+	}
+
+	return stored, true, nil
+}
+
 func tombstoneExerciseRow(ctx context.Context, row *models.WorkoutExercise, mutation, now time.Time) error {
 	row.ClientUpdatedAt, row.DeletedAt = tombstoneState(row.DeletedAt, mutation, now)
 
@@ -716,6 +906,12 @@ func tombstoneSetRow(ctx context.Context, row *models.WorkoutSet, mutation, now 
 }
 
 func tombstoneStepRow(ctx context.Context, row *models.EnduranceStep, mutation, now time.Time) error {
+	row.ClientUpdatedAt, row.DeletedAt = tombstoneState(row.DeletedAt, mutation, now)
+
+	return model.Save(ctx, row)
+}
+
+func tombstoneLegRow(ctx context.Context, row *models.BrickLeg, mutation, now time.Time) error {
 	row.ClientUpdatedAt, row.DeletedAt = tombstoneState(row.DeletedAt, mutation, now)
 
 	return model.Save(ctx, row)
