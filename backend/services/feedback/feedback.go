@@ -67,19 +67,28 @@ func CanTransition(from, to string) bool {
 }
 
 // Service persists feedback items. It is stateless apart from the
-// storage disk screenshots are written to.
+// storage disk screenshots are written to and the optional GitHub
+// mirroring configured through WithGitHubMirror.
 type Service struct {
 	disk string
+
+	github     GitHubClient
+	autoMirror map[string]bool
 }
 
 // New builds a Service storing screenshots on disk, the named
 // storage disk (see FEEDBACK_SCREENSHOT_DISK).
-func New(disk string) *Service {
+func New(disk string, opts ...Option) *Service {
 	if disk == "" {
 		disk = "local"
 	}
 
-	return &Service{disk: disk}
+	s := &Service{disk: disk}
+	for _, opt := range opts {
+		opt(s)
+	}
+
+	return s
 }
 
 // Input is a full feedback item as written by one sync upsert: every
@@ -170,7 +179,14 @@ func (s *Service) Upsert(ctx context.Context, in Input) (models.FeedbackItem, bo
 			existing.Context = contextValue(in.Context)
 			existing.ScreenshotPath = in.ScreenshotPath
 			existing.Status = in.Status
-			existing.GitHubIssueURL = in.GitHubIssueURL
+			// The GitHub link is server-managed once mirroring has
+			// stored it: a newer client write that omits
+			// github_issue_url (the usual sync payload) must not
+			// clear it, or the next mirror would create a second
+			// GitHub issue. An explicit non-empty URL still wins.
+			if in.GitHubIssueURL != nil && *in.GitHubIssueURL != "" {
+				existing.GitHubIssueURL = in.GitHubIssueURL
+			}
 			existing.ClientUpdatedAt = in.ClientUpdatedAt
 			existing.DeletedAt = nil
 			if err := model.Save(ctx, &existing); err != nil {
@@ -188,7 +204,12 @@ func (s *Service) Upsert(ctx context.Context, in Input) (models.FeedbackItem, bo
 			return models.FeedbackItem{}, false, err
 		}
 
-		return row, created, nil
+		// Automatic GitHub mirroring (FEEDBACK_AUTO_MIRROR_CATEGORIES)
+		// runs after the upsert commits, never inside its transaction;
+		// see maybeAutoMirror. A stale replay whose stored row
+		// still has no GitHub URL retries the mirror, which is safe
+		// because MirrorToGitHub is idempotent.
+		return s.maybeAutoMirror(ctx, row), created, nil
 	}
 }
 
@@ -524,7 +545,12 @@ func (s *Service) AttachScreenshot(ctx context.Context, id uuid.UUID, upload *we
 		return models.FeedbackItem{}, err
 	}
 
-	return row, nil
+	// An attachment is a second chance to mirror (see
+	// maybeAutoMirror): an item whose creating upsert could not
+	// mirror yet — GitHub down, token configured later — is
+	// mirrored now, with the screenshot included, instead of
+	// waiting for the next client write.
+	return s.maybeAutoMirror(ctx, row), nil
 }
 
 // errConcurrentInsert marks a lost insert race in Upsert: another
