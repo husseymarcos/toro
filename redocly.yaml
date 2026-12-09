@@ -1,0 +1,8 @@
+# Redocly lint configuration for openapi.yaml (issue #16).
+# Runs in CI via .github/workflows/openapi-lint.yml.
+extends:
+  - recommended
+rules:
+  # The repo has no LICENSE file yet, so info.license cannot be filled in
+  # honestly. Re-enable this rule once a license is added.
+  info-license: off

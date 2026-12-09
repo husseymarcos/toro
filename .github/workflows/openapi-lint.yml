@@ -1,0 +1,24 @@
+name: OpenAPI lint
+
+on:
+  push:
+  pull_request:
+    paths:
+      - "openapi.yaml"
+      - "redocly.yaml"
+      - ".github/workflows/openapi-lint.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  redocly:
+    name: redocly lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Lint openapi.yaml
+        run: npx --yes @redocly/cli lint openapi.yaml

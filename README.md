@@ -34,6 +34,7 @@ Paid training apps like **Runna** and **MacroFactor Workouts** have great UX and
 ## Docs
 
 - [`SPEC.md`](SPEC.md) — Full product, architecture, data model, MCP tool contract, and phased roadmap.
+- [`openapi.yaml`](openapi.yaml) — OpenAPI 3.1 contract for `/api/*` (ADR-0001 offline sync). Lint with `npx @redocly/cli lint openapi.yaml`.
 - [`DESIGN.md`](DESIGN.md) — **Obsidian Ember** color palette, typography, and **Toro** mascot guidelines.
 - [`assets/logo/toro-app-icon.png`](assets/logo/toro-app-icon.png) — Selected Obsidian Ember app icon concept.
 - **GitHub Issues** — Full breakdown of epics and build tasks (no code uploaded yet).
