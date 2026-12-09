@@ -131,7 +131,8 @@ Mounted directly on Laravel Go's `net/http` server using `github.com/modelcontex
 ## 4. Unified Data Model (Draft)
 
 - `training_blocks` — `id, name, goal, discipline_focus, start_date, end_date, status`
-- `workouts` — `id, block_id, discipline (lift|run|bike|swim|brick), title, scheduled_date, status (planned|completed|skipped), started_at, ended_at, duration_sec, rpe, notes, external_source, external_id`
+- `workouts` — `id, block_id, discipline (lift|run|bike|swim|brick), title, scheduled_date, status (planned|completed|skipped), started_at, ended_at, duration_sec, rpe, notes, fueling_notes, external_source, external_id, swim_pool_length_m, swim_environment (pool|open_water), swim_pace_sec_per_100m, bike_avg_power_w, bike_normalized_power_w, bike_avg_cadence_rpm, bike_environment (indoor|outdoor), bike_tss`
+- `brick_legs` — `id, workout_id, leg_index, discipline (bike|run), transition_time_sec` (ordered legs of a brick workout; `transition_time_sec` is the transition into that leg)
 - `exercises` — `id, name, primary_muscle, secondary_muscles_json, equipment, cue_notes, video_url, is_custom`
 - `gym_profiles` — `id, name, equipment_json`
 - `workout_exercises` — `id, workout_id, exercise_id, order_index, superset_group, target_sets, target_rep_min, target_rep_max, target_rir, rest_sec`

@@ -736,6 +736,206 @@ func (s *Service) DeleteStep(ctx context.Context, id uuid.UUID, clientUpdatedAt 
 	return row, nil
 }
 
+// GetLeg returns the brick leg with the given id, including a
+// soft-deleted row.
+func (s *Service) GetLeg(ctx context.Context, id uuid.UUID) (models.BrickLeg, error) {
+	row, err := models.FindWithTrashed[models.BrickLeg](ctx, id)
+	if err != nil {
+		if db.IsNotFound(err) {
+			return models.BrickLeg{}, ErrNotFound
+		}
+
+		return models.BrickLeg{}, err
+	}
+
+	return row, nil
+}
+
+// ListLegs is the delta pull for brick legs.
+func (s *Service) ListLegs(ctx context.Context, updatedSince *time.Time) ([]models.BrickLeg, error) {
+	q := models.QueryWithTrashed[models.BrickLeg]()
+	if updatedSince != nil {
+		q = q.WhereGe("updated_at", *updatedSince)
+	}
+
+	rows, err := q.OrderBy("updated_at").OrderBy("id").Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if rows == nil {
+		rows = []models.BrickLeg{}
+	}
+
+	return rows, nil
+}
+
+// UpsertLeg creates the leg or replaces it in full, advancing the
+// owning workout's updated_at when the row changes. The boolean
+// reports creation.
+func (s *Service) UpsertLeg(ctx context.Context, in LegInput) (models.BrickLeg, bool, error) {
+	in.ClientUpdatedAt = normalizeTime(ctx, in.ClientUpdatedAt)
+
+	if err := requireExists[models.Workout](ctx, in.WorkoutID); err != nil {
+		if !db.IsNotFound(err) {
+			return models.BrickLeg{}, false, err
+		}
+
+		return models.BrickLeg{}, false, &ValidationError{Fields: map[string][]string{
+			"workout_id": {"The selected workout id is invalid."},
+		}}
+	}
+
+	var (
+		row     models.BrickLeg
+		created bool
+	)
+
+	for attempt := 0; ; attempt++ {
+		created = false
+		err := db.Transaction(ctx, func(ctx context.Context) error {
+			// Parent workout(s) first, matching the aggregate
+			// upsert's lock order.
+			parentIDs := []uuid.UUID{in.WorkoutID}
+			if prev, err := models.FindWithTrashed[models.BrickLeg](ctx, in.ID); err == nil && prev.WorkoutID != in.WorkoutID {
+				parentIDs = append(parentIDs, prev.WorkoutID)
+			}
+			locked, err := lockWorkouts(ctx, parentIDs...)
+			if err != nil {
+				return err
+			}
+
+			stored, storedErr := lockLeg(ctx, in.ID)
+			exists := storedErr == nil
+			if storedErr != nil && !db.IsNotFound(storedErr) {
+				return storedErr
+			}
+			if exists && !locked[stored.WorkoutID] {
+				return errOwnershipChanged
+			}
+
+			lRow, applied, err := applyLeg(ctx, in, stored, exists)
+			if err != nil {
+				if db.IsUniqueViolation(err) && attempt == 0 {
+					return errConcurrentInsert
+				}
+
+				return err
+			}
+			row = lRow
+			created = !exists && applied
+			if !applied {
+				return nil
+			}
+
+			// The same brick-sequence rules as the aggregate
+			// upsert, on the destination workout's final live
+			// legs: the parent must be a brick, leg 0 is bike
+			// and leg 1 is run, one live leg per index.
+			parent, err := lockWorkout(ctx, in.WorkoutID)
+			if err != nil {
+				return err
+			}
+			liveLegs, err := models.Query[models.BrickLeg]().
+				WhereEq("workout_id", in.WorkoutID).Get(ctx)
+			if err != nil {
+				return err
+			}
+			if kind, message := brickLegProblem(liveLegs, parent.Discipline); message != "" {
+				field := "leg_index"
+				switch kind {
+				case "parent":
+					field = "workout_id"
+				case "discipline":
+					field = "discipline"
+				}
+
+				return &ValidationError{Fields: map[string][]string{field: {message}}}
+			}
+
+			if err := bumpWorkout(ctx, in.WorkoutID); err != nil {
+				return err
+			}
+			if exists && stored.WorkoutID != in.WorkoutID {
+				if err := bumpWorkout(ctx, stored.WorkoutID); err != nil {
+					return err
+				}
+			}
+
+			return nil
+		})
+		if errors.Is(err, errConcurrentInsert) {
+			continue
+		}
+		if errors.Is(err, errOwnershipChanged) && attempt < 3 {
+			continue
+		}
+		if err != nil {
+			return models.BrickLeg{}, false, err
+		}
+
+		break
+	}
+
+	return row, created, nil
+}
+
+// DeleteLeg soft-deletes the leg, last-write-wins, advancing the
+// owning workout's updated_at on a winning delete.
+func (s *Service) DeleteLeg(ctx context.Context, id uuid.UUID, clientUpdatedAt *time.Time) (models.BrickLeg, error) {
+	var row models.BrickLeg
+
+	for attempt := 0; ; attempt++ {
+		row = models.BrickLeg{}
+		err := db.Transaction(ctx, func(ctx context.Context) error {
+			var locked map[uuid.UUID]bool
+			if prev, err := models.FindWithTrashed[models.BrickLeg](ctx, id); err == nil {
+				if locked, err = lockWorkouts(ctx, prev.WorkoutID); err != nil {
+					return err
+				}
+			}
+
+			existing, err := lockLeg(ctx, id)
+			if err != nil {
+				if db.IsNotFound(err) {
+					return ErrNotFound
+				}
+
+				return err
+			}
+			row = existing
+			if !locked[existing.WorkoutID] {
+				return errOwnershipChanged
+			}
+
+			mutation := normalizeTime(ctx, date.Now(ctx))
+			if clientUpdatedAt != nil {
+				mutation = normalizeTime(ctx, *clientUpdatedAt)
+			}
+			if !mutation.After(existing.ClientUpdatedAt) {
+				return nil
+			}
+
+			now := normalizeTime(ctx, date.Now(ctx))
+			if err := tombstoneLegRow(ctx, &existing, mutation, now); err != nil {
+				return err
+			}
+			row = existing
+
+			return bumpWorkout(ctx, existing.WorkoutID)
+		})
+		if errors.Is(err, errOwnershipChanged) && attempt < 3 {
+			continue
+		}
+		if err != nil {
+			return models.BrickLeg{}, err
+		}
+
+		break
+	}
+
+	return row, nil
+}
+
 // requireExists loads the row with the given id, tombstone
 // included, returning a not-found error when it does not exist.
 func requireExists[T any](ctx context.Context, id uuid.UUID) error {

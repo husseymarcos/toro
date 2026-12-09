@@ -120,6 +120,17 @@ func stepInput(f stepForm, fieldPrefix string, fields map[string][]string) worko
 	}
 }
 
+func legInput(f legForm, fieldPrefix string, fields map[string][]string) workoutsvc.LegInput {
+	return workoutsvc.LegInput{
+		ID:                parseUUID(f.ID, fieldPrefix+"id", fields),
+		WorkoutID:         parseUUID(f.WorkoutID, fieldPrefix+"workout_id", fields),
+		LegIndex:          int64Value(f.LegIndex),
+		Discipline:        f.Discipline,
+		TransitionTimeSec: f.TransitionTimeSec,
+		ClientUpdatedAt:   f.ClientUpdatedAt,
+	}
+}
+
 func workoutInput(f workoutForm) (workoutsvc.WorkoutInput, map[string][]string) {
 	fields := map[string][]string{}
 
@@ -135,25 +146,44 @@ func workoutInput(f workoutForm) (workoutsvc.WorkoutInput, map[string][]string) 
 			steps = append(steps, stepInput(step, fmt.Sprintf("endurance_steps.%d.", i), fields))
 		}
 	}
+	legs := []workoutsvc.LegInput{}
+	if f.BrickLegs != nil {
+		for i, leg := range *f.BrickLegs {
+			legs = append(legs, legInput(leg, fmt.Sprintf("brick_legs.%d.", i), fields))
+		}
+	}
 
 	in := workoutsvc.WorkoutInput{
-		ID:              parseUUID(f.ID, "id", fields),
-		BlockID:         parseOptionalUUID(f.BlockID, "block_id", fields),
-		Discipline:      f.Discipline,
-		Title:           f.Title,
-		ScheduledDate:   parseOptionalDate(f.ScheduledDate, "scheduled_date", fields),
-		Status:          f.Status,
-		StartedAt:       f.StartedAt,
-		EndedAt:         f.EndedAt,
-		DurationSec:     f.DurationSec,
-		RPE:             f.RPE,
-		Notes:           f.Notes,
-		ExternalSource:  f.ExternalSource,
-		ExternalID:      f.ExternalID,
-		ShoeID:          parseOptionalUUID(f.ShoeID, "shoe_id", fields),
+		ID:             parseUUID(f.ID, "id", fields),
+		BlockID:        parseOptionalUUID(f.BlockID, "block_id", fields),
+		Discipline:     f.Discipline,
+		Title:          f.Title,
+		ScheduledDate:  parseOptionalDate(f.ScheduledDate, "scheduled_date", fields),
+		Status:         f.Status,
+		StartedAt:      f.StartedAt,
+		EndedAt:        f.EndedAt,
+		DurationSec:    f.DurationSec,
+		RPE:            f.RPE,
+		Notes:          f.Notes,
+		FuelingNotes:   f.FuelingNotes,
+		ExternalSource: f.ExternalSource,
+		ExternalID:     f.ExternalID,
+		ShoeID:         parseOptionalUUID(f.ShoeID, "shoe_id", fields),
+
+		SwimPoolLengthM:      f.SwimPoolLengthM,
+		SwimEnvironment:      f.SwimEnvironment,
+		SwimPaceSecPer100m:   f.SwimPaceSecPer100m,
+		BikeAvgPowerW:        f.BikeAvgPowerW,
+		BikeNormalizedPowerW: f.BikeNormalizedPowerW,
+		BikeAvgCadenceRpm:    f.BikeAvgCadenceRpm,
+		BikeEnvironment:      f.BikeEnvironment,
+		BikeTSS:              f.BikeTSS,
+
 		ClientUpdatedAt: f.ClientUpdatedAt,
 		Exercises:       exercises,
 		Steps:           steps,
+		Legs:            legs,
+		LegsPresent:     f.BrickLegs != nil,
 	}
 
 	return in, fields

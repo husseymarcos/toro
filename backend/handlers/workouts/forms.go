@@ -1,6 +1,7 @@
 package workouts
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -46,26 +47,72 @@ var targetTypes = []string{
 	models.TargetTypeDistance,
 }
 
+var swimEnvironments = []string{
+	models.SwimEnvironmentPool,
+	models.SwimEnvironmentOpenWater,
+}
+
+var bikeEnvironments = []string{
+	models.BikeEnvironmentIndoor,
+	models.BikeEnvironmentOutdoor,
+}
+
+// legDisciplines are the sports a brick leg can be: a brick is an
+// ordered bike leg followed by a run leg.
+var legDisciplines = []string{
+	models.DisciplineBike,
+	models.DisciplineRun,
+}
+
+// positive requires a present numeric field to be greater than
+// zero. The rule set has no greater-than bound, so this mirrors
+// the readiness check-ins handler's custom rule.
+func positive() validation.Rule {
+	return rule.Func(func(_ context.Context, field validation.Field) error {
+		n, ok := field.Number()
+		if !ok || n <= 0 {
+			return field.Fail("The :attribute field must be greater than 0.")
+		}
+
+		return nil
+	})
+}
+
 // workoutForm is the PUT /api/workouts/{id} payload. The nested
 // arrays are pointers so an absent array (a contract violation:
 // both are required, possibly empty) is distinct from an empty one.
+// BrickLegs is the exception: it stays optional on input so
+// pre-triathlon clients keep working, and an absent array means
+// "leave stored legs alone" (see the service).
 type workoutForm struct {
-	ID               string          `json:"id"`
-	BlockID          *string         `json:"block_id"`
-	Discipline       string          `json:"discipline"`
-	Title            string          `json:"title"`
-	ScheduledDate    *string         `json:"scheduled_date"`
-	Status           string          `json:"status"`
-	StartedAt        *time.Time      `json:"started_at"`
-	EndedAt          *time.Time      `json:"ended_at"`
-	DurationSec      *int64          `json:"duration_sec"`
-	RPE              *float64        `json:"rpe"`
-	Notes            *string         `json:"notes"`
-	ExternalSource   *string         `json:"external_source"`
-	ExternalID       *string         `json:"external_id"`
-	ShoeID           *string         `json:"shoe_id"`
+	ID             string     `json:"id"`
+	BlockID        *string    `json:"block_id"`
+	Discipline     string     `json:"discipline"`
+	Title          string     `json:"title"`
+	ScheduledDate  *string    `json:"scheduled_date"`
+	Status         string     `json:"status"`
+	StartedAt      *time.Time `json:"started_at"`
+	EndedAt        *time.Time `json:"ended_at"`
+	DurationSec    *int64     `json:"duration_sec"`
+	RPE            *float64   `json:"rpe"`
+	Notes          *string    `json:"notes"`
+	FuelingNotes   *string    `json:"fueling_notes"`
+	ExternalSource *string    `json:"external_source"`
+	ExternalID     *string    `json:"external_id"`
+	ShoeID         *string    `json:"shoe_id"`
+
+	SwimPoolLengthM      *float64 `json:"swim_pool_length_m"`
+	SwimEnvironment      *string  `json:"swim_environment"`
+	SwimPaceSecPer100m   *float64 `json:"swim_pace_sec_per_100m"`
+	BikeAvgPowerW        *float64 `json:"bike_avg_power_w"`
+	BikeNormalizedPowerW *float64 `json:"bike_normalized_power_w"`
+	BikeAvgCadenceRpm    *float64 `json:"bike_avg_cadence_rpm"`
+	BikeEnvironment      *string  `json:"bike_environment"`
+	BikeTSS              *float64 `json:"bike_tss"`
+
 	WorkoutExercises *[]exerciseForm `json:"workout_exercises"`
 	EnduranceSteps   *[]stepForm     `json:"endurance_steps"`
+	BrickLegs        *[]legForm      `json:"brick_legs"`
 	ClientUpdatedAt  time.Time       `json:"client_updated_at"`
 }
 
@@ -80,6 +127,14 @@ func (f *workoutForm) Rules() validation.Rules {
 		rule.Field(&f.Status, rule.Required, rule.In(workoutStatuses...)),
 		rule.Field(&f.DurationSec, rule.Min[int64](0)),
 		rule.Field(&f.RPE, rule.Between[float64](1, 10)),
+		rule.Field(&f.SwimPoolLengthM, positive()),
+		rule.Field(&f.SwimEnvironment, rule.In(swimEnvironments...)),
+		rule.Field(&f.SwimPaceSecPer100m, positive()),
+		rule.Field(&f.BikeAvgPowerW, rule.Min[float64](0)),
+		rule.Field(&f.BikeNormalizedPowerW, rule.Min[float64](0)),
+		rule.Field(&f.BikeAvgCadenceRpm, rule.Min[float64](0)),
+		rule.Field(&f.BikeEnvironment, rule.In(bikeEnvironments...)),
+		rule.Field(&f.BikeTSS, rule.Min[float64](0)),
 		rule.Field(&f.ClientUpdatedAt, rule.Required, rule.DateTime),
 	)
 }
@@ -166,6 +221,26 @@ func (f *stepForm) Rules() validation.Rules {
 	)
 }
 
+type legForm struct {
+	ID                string    `json:"id"`
+	WorkoutID         string    `json:"workout_id"`
+	LegIndex          *int64    `json:"leg_index"`
+	Discipline        string    `json:"discipline"`
+	TransitionTimeSec *int64    `json:"transition_time_sec"`
+	ClientUpdatedAt   time.Time `json:"client_updated_at"`
+}
+
+func (f *legForm) Rules() validation.Rules {
+	return validation.For(f,
+		rule.Field(&f.ID, rule.Required, rule.UUID),
+		rule.Field(&f.WorkoutID, rule.Required, rule.UUID),
+		rule.Field(&f.LegIndex, rule.Required, rule.Min[int64](0)),
+		rule.Field(&f.Discipline, rule.Required, rule.In(legDisciplines...)),
+		rule.Field(&f.TransitionTimeSec, rule.Min[int64](0)),
+		rule.Field(&f.ClientUpdatedAt, rule.Required, rule.DateTime),
+	)
+}
+
 // crossCheck reports structural problems validation rules cannot
 // see: embedded parent ids that disagree with their container,
 // duplicate child ids, and inverted ranges. Prefix is "" for the
@@ -238,6 +313,45 @@ func crossCheckSteps(steps []stepForm, workoutID *uuid.UUID, prefixFor func(i in
 	return fields
 }
 
+func crossCheckLegs(legs []legForm, workoutID *uuid.UUID, prefixFor func(i int) string) map[string][]string {
+	fields := map[string][]string{}
+	seen := map[string]bool{}
+
+	for i, leg := range legs {
+		prefix := prefixFor(i)
+		if seen[leg.ID] {
+			fields[prefix+"id"] = []string{"The id field is duplicated."}
+		}
+		seen[leg.ID] = true
+
+		if workoutID != nil {
+			if wid, err := uuid.Parse(leg.WorkoutID); err == nil && wid != *workoutID {
+				fields[prefix+"workout_id"] = []string{"The workout id field must match the parent workout id."}
+			}
+		}
+		// A brick is a bike leg (index 0) followed by a run leg
+		// (index 1); the service re-checks the final live rows
+		// after reconciliation, this catches the payload case
+		// with a precise field path.
+		if leg.LegIndex != nil {
+			switch *leg.LegIndex {
+			case 0:
+				if leg.Discipline != models.DisciplineBike {
+					fields[prefix+"discipline"] = []string{"The discipline field must be bike for leg_index 0."}
+				}
+			case 1:
+				if leg.Discipline != models.DisciplineRun {
+					fields[prefix+"discipline"] = []string{"The discipline field must be run for leg_index 1."}
+				}
+			default:
+				fields[prefix+"leg_index"] = []string{"The leg index field must be 0 or 1 for a brick."}
+			}
+		}
+	}
+
+	return fields
+}
+
 func mergeFields(dst, src map[string][]string) map[string][]string {
 	for key, messages := range src {
 		dst[key] = messages
@@ -251,9 +365,12 @@ func mergeFields(dst, src map[string][]string) map[string][]string {
 var (
 	workoutKeys = []string{
 		"id", "block_id", "discipline", "title", "scheduled_date", "status",
-		"started_at", "ended_at", "duration_sec", "rpe", "notes",
+		"started_at", "ended_at", "duration_sec", "rpe", "notes", "fueling_notes",
 		"external_source", "external_id", "shoe_id",
-		"workout_exercises", "endurance_steps", "client_updated_at",
+		"swim_pool_length_m", "swim_environment", "swim_pace_sec_per_100m",
+		"bike_avg_power_w", "bike_normalized_power_w", "bike_avg_cadence_rpm",
+		"bike_environment", "bike_tss",
+		"workout_exercises", "endurance_steps", "brick_legs", "client_updated_at",
 	}
 	exerciseKeys = []string{
 		"id", "workout_id", "exercise_id", "order_index", "superset_group",
@@ -267,6 +384,10 @@ var (
 	stepKeys = []string{
 		"id", "workout_id", "step_index", "step_type", "target_type",
 		"target_value", "pace_min_sec_km", "pace_max_sec_km", "hr_zone",
+		"client_updated_at",
+	}
+	legKeys = []string{
+		"id", "workout_id", "leg_index", "discipline", "transition_time_sec",
 		"client_updated_at",
 	}
 )
@@ -332,6 +453,13 @@ func unknownWorkoutFields(r *web.Request) map[string][]string {
 		for i, item := range steps {
 			if obj, isObj := asObject(item); isObj {
 				checkKeys(obj, allowedSet(stepKeys), fmt.Sprintf("endurance_steps.%d.", i), fields)
+			}
+		}
+	}
+	if legs, ok := asList(raw["brick_legs"]); ok {
+		for i, item := range legs {
+			if obj, isObj := asObject(item); isObj {
+				checkKeys(obj, allowedSet(legKeys), fmt.Sprintf("brick_legs.%d.", i), fields)
 			}
 		}
 	}

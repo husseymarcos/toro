@@ -93,6 +93,11 @@ func Upsert(r *web.Request) *web.Response {
 			return fmt.Sprintf("endurance_steps.%d.", i)
 		}))
 	}
+	if form.BrickLegs != nil {
+		fields = mergeFields(fields, crossCheckLegs(*form.BrickLegs, &bodyID, func(i int) string {
+			return fmt.Sprintf("brick_legs.%d.", i)
+		}))
+	}
 	if len(fields) > 0 {
 		return validationFailed(fields)
 	}

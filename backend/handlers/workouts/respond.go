@@ -15,26 +15,37 @@ import (
 // training block, the shoe, telemetry) never leak into responses.
 
 type workoutResponse struct {
-	ID               uuid.UUID          `json:"id"`
-	BlockID          *uuid.UUID         `json:"block_id"`
-	Discipline       string             `json:"discipline"`
-	Title            string             `json:"title"`
-	ScheduledDate    *date.Date         `json:"scheduled_date"`
-	Status           string             `json:"status"`
-	StartedAt        *time.Time         `json:"started_at"`
-	EndedAt          *time.Time         `json:"ended_at"`
-	DurationSec      *int64             `json:"duration_sec"`
-	RPE              *float64           `json:"rpe"`
-	Notes            *string            `json:"notes"`
-	ExternalSource   *string            `json:"external_source"`
-	ExternalID       *string            `json:"external_id"`
-	ShoeID           *uuid.UUID         `json:"shoe_id"`
-	WorkoutExercises []exerciseResponse `json:"workout_exercises"`
-	EnduranceSteps   []stepResponse     `json:"endurance_steps"`
-	CreatedAt        time.Time          `json:"created_at"`
-	UpdatedAt        time.Time          `json:"updated_at"`
-	DeletedAt        *time.Time         `json:"deleted_at"`
-	ClientUpdatedAt  time.Time          `json:"client_updated_at"`
+	ID             uuid.UUID  `json:"id"`
+	BlockID        *uuid.UUID `json:"block_id"`
+	Discipline     string     `json:"discipline"`
+	Title          string     `json:"title"`
+	ScheduledDate  *date.Date `json:"scheduled_date"`
+	Status         string     `json:"status"`
+	StartedAt      *time.Time `json:"started_at"`
+	EndedAt        *time.Time `json:"ended_at"`
+	DurationSec    *int64     `json:"duration_sec"`
+	RPE            *float64   `json:"rpe"`
+	Notes          *string    `json:"notes"`
+	FuelingNotes   *string    `json:"fueling_notes"`
+	ExternalSource *string    `json:"external_source"`
+	ExternalID     *string    `json:"external_id"`
+	ShoeID         *uuid.UUID `json:"shoe_id"`
+
+	SwimPoolLengthM      *float64           `json:"swim_pool_length_m"`
+	SwimEnvironment      *string            `json:"swim_environment"`
+	SwimPaceSecPer100m   *float64           `json:"swim_pace_sec_per_100m"`
+	BikeAvgPowerW        *float64           `json:"bike_avg_power_w"`
+	BikeNormalizedPowerW *float64           `json:"bike_normalized_power_w"`
+	BikeAvgCadenceRpm    *float64           `json:"bike_avg_cadence_rpm"`
+	BikeEnvironment      *string            `json:"bike_environment"`
+	BikeTSS              *float64           `json:"bike_tss"`
+	WorkoutExercises     []exerciseResponse `json:"workout_exercises"`
+	EnduranceSteps       []stepResponse     `json:"endurance_steps"`
+	BrickLegs            []legResponse      `json:"brick_legs"`
+	CreatedAt            time.Time          `json:"created_at"`
+	UpdatedAt            time.Time          `json:"updated_at"`
+	DeletedAt            *time.Time         `json:"deleted_at"`
+	ClientUpdatedAt      time.Time          `json:"client_updated_at"`
 }
 
 type exerciseResponse struct {
@@ -86,6 +97,18 @@ type stepResponse struct {
 	ClientUpdatedAt time.Time  `json:"client_updated_at"`
 }
 
+type legResponse struct {
+	ID                uuid.UUID  `json:"id"`
+	WorkoutID         uuid.UUID  `json:"workout_id"`
+	LegIndex          int64      `json:"leg_index"`
+	Discipline        string     `json:"discipline"`
+	TransitionTimeSec *int64     `json:"transition_time_sec"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
+	DeletedAt         *time.Time `json:"deleted_at"`
+	ClientUpdatedAt   time.Time  `json:"client_updated_at"`
+}
+
 func workoutDTO(row models.Workout) workoutResponse {
 	exercises := make([]exerciseResponse, 0, len(row.WorkoutExercises))
 	for _, ex := range row.WorkoutExercises {
@@ -95,28 +118,43 @@ func workoutDTO(row models.Workout) workoutResponse {
 	for _, step := range row.Steps {
 		steps = append(steps, stepDTO(step))
 	}
+	legs := make([]legResponse, 0, len(row.BrickLegs))
+	for _, leg := range row.BrickLegs {
+		legs = append(legs, legDTO(leg))
+	}
 
 	return workoutResponse{
-		ID:               row.ID,
-		BlockID:          row.BlockID,
-		Discipline:       row.Discipline,
-		Title:            row.Title,
-		ScheduledDate:    row.ScheduledDate,
-		Status:           row.Status,
-		StartedAt:        row.StartedAt,
-		EndedAt:          row.EndedAt,
-		DurationSec:      row.DurationSec,
-		RPE:              row.RPE,
-		Notes:            row.Notes,
-		ExternalSource:   row.ExternalSource,
-		ExternalID:       row.ExternalID,
-		ShoeID:           row.ShoeID,
-		WorkoutExercises: exercises,
-		EnduranceSteps:   steps,
-		CreatedAt:        row.CreatedAt,
-		UpdatedAt:        row.UpdatedAt,
-		DeletedAt:        row.DeletedAt,
-		ClientUpdatedAt:  row.ClientUpdatedAt,
+		ID:             row.ID,
+		BlockID:        row.BlockID,
+		Discipline:     row.Discipline,
+		Title:          row.Title,
+		ScheduledDate:  row.ScheduledDate,
+		Status:         row.Status,
+		StartedAt:      row.StartedAt,
+		EndedAt:        row.EndedAt,
+		DurationSec:    row.DurationSec,
+		RPE:            row.RPE,
+		Notes:          row.Notes,
+		FuelingNotes:   row.FuelingNotes,
+		ExternalSource: row.ExternalSource,
+		ExternalID:     row.ExternalID,
+		ShoeID:         row.ShoeID,
+
+		SwimPoolLengthM:      row.SwimPoolLengthM,
+		SwimEnvironment:      row.SwimEnvironment,
+		SwimPaceSecPer100m:   row.SwimPaceSecPer100m,
+		BikeAvgPowerW:        row.BikeAvgPowerW,
+		BikeNormalizedPowerW: row.BikeNormalizedPowerW,
+		BikeAvgCadenceRpm:    row.BikeAvgCadenceRpm,
+		BikeEnvironment:      row.BikeEnvironment,
+		BikeTSS:              row.BikeTSS,
+		WorkoutExercises:     exercises,
+		EnduranceSteps:       steps,
+		BrickLegs:            legs,
+		CreatedAt:            row.CreatedAt,
+		UpdatedAt:            row.UpdatedAt,
+		DeletedAt:            row.DeletedAt,
+		ClientUpdatedAt:      row.ClientUpdatedAt,
 	}
 }
 
@@ -211,6 +249,29 @@ func stepListDTO(rows []models.EnduranceStep) []stepResponse {
 	out := make([]stepResponse, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, stepDTO(row))
+	}
+
+	return out
+}
+
+func legDTO(row models.BrickLeg) legResponse {
+	return legResponse{
+		ID:                row.ID,
+		WorkoutID:         row.WorkoutID,
+		LegIndex:          row.LegIndex,
+		Discipline:        row.Discipline,
+		TransitionTimeSec: row.TransitionTimeSec,
+		CreatedAt:         row.CreatedAt,
+		UpdatedAt:         row.UpdatedAt,
+		DeletedAt:         row.DeletedAt,
+		ClientUpdatedAt:   row.ClientUpdatedAt,
+	}
+}
+
+func legListDTO(rows []models.BrickLeg) []legResponse {
+	out := make([]legResponse, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, legDTO(row))
 	}
 
 	return out

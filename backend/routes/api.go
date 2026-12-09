@@ -79,6 +79,11 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Put("/endurance-steps/{id}", workouts.UpsertStep).Where("id", routing.UUID)
 		route.Get("/endurance-steps/{id}", workouts.ShowStep).Where("id", routing.UUID)
 		route.Delete("/endurance-steps/{id}", workouts.DestroyStep).Where("id", routing.UUID)
+
+		route.Get("/brick-legs", workouts.ListLegs)
+		route.Put("/brick-legs/{id}", workouts.UpsertLeg).Where("id", routing.UUID)
+		route.Get("/brick-legs/{id}", workouts.ShowLeg).Where("id", routing.UUID)
+		route.Delete("/brick-legs/{id}", workouts.DestroyLeg).Where("id", routing.UUID)
 	})
 }
 
