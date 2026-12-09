@@ -9,9 +9,10 @@ import (
 )
 
 // Workout is one scheduled or completed session: a lift or an endurance
-// workout. Strength and endurance child rows (workout_exercises,
-// endurance_steps, endurance_telemetry) are separate tables owned by
-// their own tickets; this model is the shared parent row.
+// workout. Strength child rows (workout_exercises, each with its
+// workout_sets) hang off this shared parent row; endurance child
+// rows (endurance_steps, endurance_telemetry) are owned by their
+// own ticket.
 //
 // The ID is a client-generated UUID per ADR-0001; CreatedAt, UpdatedAt,
 // and DeletedAt are server-managed, and ClientUpdatedAt is the
@@ -36,8 +37,9 @@ type Workout struct {
 	UpdatedAt       time.Time  `json:"updated_at"`
 	DeletedAt       *time.Time `json:"deleted_at"`
 
-	Block *TrainingBlock `json:"block,omitzero" model:"belongs_to,scope=Alive"`
-	Shoe  *Shoe          `json:"shoe,omitzero" model:"belongs_to,scope=Alive"`
+	Block            *TrainingBlock    `json:"block,omitzero" model:"belongs_to,scope=Alive"`
+	Shoe             *Shoe             `json:"shoe,omitzero" model:"belongs_to,scope=Alive"`
+	WorkoutExercises []WorkoutExercise `json:"workout_exercises,omitzero" model:"has_many,foreign_key=workout_id,scope=AliveByOrder"`
 }
 
 // Alive constrains q to workouts that have not been soft-deleted.
