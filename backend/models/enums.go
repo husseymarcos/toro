@@ -32,6 +32,13 @@ const (
 )
 
 const (
+	SetTypeWarmup  = "warmup"
+	SetTypeWorking = "working"
+	SetTypeDrop    = "drop"
+	SetTypePartial = "partial"
+)
+
+const (
 	FeedbackStatusOpen       = "open"
 	FeedbackStatusInProgress = "in_progress"
 	FeedbackStatusDone       = "done"
