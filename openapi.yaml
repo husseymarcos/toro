@@ -3097,6 +3097,54 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+    patch:
+      tags:
+      - Feedback Items
+      operationId: patchFeedbackItemStatus
+      summary: Move a feedback item through the triage flow
+      description: 'Sets the feedback item''s status. Only forward moves are allowed: `open` -> `in_progress` -> `done`, or `open` -> `done`; staying in the same status is a no-op. Anything else fails with 422 `invalid_status_transition`. The change competes last-write-wins on the optional `client_updated_at` (server receipt time when omitted): a stale write is accepted but superseded and the stored row is returned. Soft-deleted items cannot be patched (404 like a missing item). The same handlers are also mounted at `/api/feedback/{id}` (the spelling used by issue #51); `/api/feedback-items/{id}` is canonical.'
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedbackItemPatchRequest'
+            example:
+              status: in_progress
+              client_updated_at: '2026-12-09T09:30:00Z'
+      responses:
+        '200':
+          description: The stored feedback item after the transition (unchanged when the write was stale).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackItem'
+              example:
+                id: f2222222-2222-4222-8222-222222222222
+                category: ux
+                message: Rest timer does not show remaining seconds on the lock screen.
+                screen_name: ActiveWorkout
+                context:
+                  app_version: 0.1.0
+                  device: iPhone 17 Pro
+                  active_workout_id: 33333333-3333-4333-8333-333333333333
+                screenshot_path: null
+                status: in_progress
+                github_issue_url: null
+                created_at: '2026-12-09T08:05:00Z'
+                updated_at: '2026-12-09T09:31:00Z'
+                deleted_at: null
+                client_updated_at: '2026-12-09T09:30:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidStatusTransition'
   /api/feedback-items:
     get:
       tags:
@@ -3106,9 +3154,23 @@ paths:
       description: 'Delta pull (ADR-0001): returns every row changed at or after `updated_since` (inclusive), soft-deleted
         rows included. Omit `updated_since` for a full pull. Clients persist the newest `updated_at` seen, pass
         it back on the next sync, and apply results idempotently keyed by `id` (boundary rows may repeat across
-        pulls). Single-user data set; no pagination in v1.'
+        pulls). Single-user data set; no pagination in v1. The optional `status` and `category` filters narrow
+        either pull; without `updated_since`, a filtered list returns live rows only (the triage listing),
+        while an unfiltered full pull includes soft-deleted rows.'
       parameters:
       - $ref: '#/components/parameters/UpdatedSince'
+      - name: status
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/FeedbackStatus'
+        description: Only return feedback items in this triage status.
+      - name: category
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/FeedbackCategory'
+        description: Only return feedback items in this category.
       responses:
         '200':
           description: Changed feedback items, including soft-deleted rows.
@@ -3138,6 +3200,50 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/feedback-items/{id}/screenshot:
+    post:
+      tags:
+      - Feedback Items
+      operationId: uploadFeedbackScreenshot
+      summary: Attach a screenshot to a feedback item
+      description: 'Stores an uploaded screenshot on the server''s configured disk (the `FEEDBACK_SCREENSHOT_DISK` setting, `local` by default) under `feedback/{id}/` with a generated file name, points the item''s `screenshot_path` at it, and returns the updated item. Replacing a screenshot leaves the previous file on disk, because a client-supplied `screenshot_path` may not be a file this server owns. The multipart field is `screenshot`; PNG and JPEG content up to 5 MiB is accepted, decided from the file''s bytes rather than its name. Anything else fails validation (400). Soft-deleted items cannot receive a screenshot (404 like a missing item). The same handler is also mounted at `/api/feedback/{id}/screenshot` (the spelling used by issue #51).'
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/FeedbackScreenshotRequest'
+      responses:
+        '200':
+          description: The feedback item with its new screenshot_path.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedbackItem'
+              example:
+                id: f2222222-2222-4222-8222-222222222222
+                category: ux
+                message: Rest timer does not show remaining seconds on the lock screen.
+                screen_name: ActiveWorkout
+                context:
+                  app_version: 0.1.0
+                  device: iPhone 17 Pro
+                  active_workout_id: 33333333-3333-4333-8333-333333333333
+                screenshot_path: feedback/f2222222-2222-4222-8222-222222222222/AbC123xYz.png
+                status: open
+                github_issue_url: null
+                created_at: '2026-12-09T08:05:00Z'
+                updated_at: '2026-12-09T09:31:00Z'
+                deleted_at: null
+                client_updated_at: '2026-12-09T09:31:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/shoes/{id}:
     put:
       tags:
@@ -3446,6 +3552,19 @@ components:
             error:
               code: not_found
               message: No resource found with the given id.
+    InvalidStatusTransition:
+      description: The requested feedback status change is not allowed by the triage flow (open -> in_progress -> done, or open -> done).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: invalid_status_transition
+              message: 'Cannot move feedback status from "done" to "open".'
+              fields:
+                status:
+                - 'Cannot move feedback status from "done" to "open".'
   schemas:
     Discipline:
       type: string
@@ -5227,6 +5346,31 @@ components:
           type: string
           format: date-time
           description: Client-supplied write time (UTC, RFC 3339) used for last-write-wins conflict resolution.
+      additionalProperties: false
+    FeedbackItemPatchRequest:
+      type: object
+      description: 'Status change for a feedback item (`PATCH /api/feedback-items/{id}`): the new triage status plus the optional client write time competing last-write-wins (server receipt time when omitted).'
+      required:
+      - status
+      properties:
+        status:
+          $ref: '#/components/schemas/FeedbackStatus'
+          description: New triage state of the feedback item. Forward moves only; see the patch operation.
+        client_updated_at:
+          type: string
+          format: date-time
+          description: Client-supplied write time (UTC, RFC 3339) used for last-write-wins conflict resolution.
+      additionalProperties: false
+    FeedbackScreenshotRequest:
+      type: object
+      description: 'Screenshot upload for a feedback item (`POST /api/feedback-items/{id}/screenshot`): a single image file.'
+      required:
+      - screenshot
+      properties:
+        screenshot:
+          type: string
+          format: binary
+          description: PNG or JPEG image, at most 5 MiB, detected from the file contents.
       additionalProperties: false
     Shoe:
       type: object
