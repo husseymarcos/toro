@@ -7,10 +7,14 @@ import (
 	"go.laravel.com/config"
 
 	"app/services/feedback"
+	"app/services/trainingblocks"
+	"app/services/workouts"
 )
 
 type Services struct {
-	Feedback *feedback.Service
+	Feedback       *feedback.Service
+	TrainingBlocks *trainingblocks.Service
+	Workouts       *workouts.Service
 }
 
 func New(env *config.Env, app *laravel.App) Services {
@@ -27,6 +31,8 @@ func New(env *config.Env, app *laravel.App) Services {
 			env.String("FEEDBACK_SCREENSHOT_DISK", "local"),
 			feedback.WithGitHubMirror(github, env.List("FEEDBACK_AUTO_MIRROR_CATEGORIES")),
 		),
+		TrainingBlocks: trainingblocks.New(),
+		Workouts:       workouts.New(),
 	}
 }
 

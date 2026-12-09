@@ -8,6 +8,8 @@ import (
 
 	"app/handlers/feedback"
 	"app/handlers/readinesscheckins"
+	"app/handlers/trainingblocks"
+	"app/handlers/workouts"
 	"app/services/apitokens"
 )
 
@@ -27,6 +29,31 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Put("/readiness-checkins/{id}", readinesscheckins.Upsert)
 		route.Get("/readiness-checkins/{id}", readinesscheckins.Show)
 		route.Delete("/readiness-checkins/{id}", readinesscheckins.Destroy)
+
+		route.Get("/training-blocks", trainingblocks.List)
+		route.Put("/training-blocks/{id}", trainingblocks.Upsert).Where("id", routing.UUID)
+		route.Get("/training-blocks/{id}", trainingblocks.Show).Where("id", routing.UUID)
+		route.Delete("/training-blocks/{id}", trainingblocks.Destroy).Where("id", routing.UUID)
+
+		route.Get("/workouts", workouts.List)
+		route.Put("/workouts/{id}", workouts.Upsert).Where("id", routing.UUID)
+		route.Get("/workouts/{id}", workouts.Show).Where("id", routing.UUID)
+		route.Delete("/workouts/{id}", workouts.Destroy).Where("id", routing.UUID)
+
+		route.Get("/workout-exercises", workouts.ListExercises)
+		route.Put("/workout-exercises/{id}", workouts.UpsertExercise).Where("id", routing.UUID)
+		route.Get("/workout-exercises/{id}", workouts.ShowExercise).Where("id", routing.UUID)
+		route.Delete("/workout-exercises/{id}", workouts.DestroyExercise).Where("id", routing.UUID)
+
+		route.Get("/workout-sets", workouts.ListSets)
+		route.Put("/workout-sets/{id}", workouts.UpsertSet).Where("id", routing.UUID)
+		route.Get("/workout-sets/{id}", workouts.ShowSet).Where("id", routing.UUID)
+		route.Delete("/workout-sets/{id}", workouts.DestroySet).Where("id", routing.UUID)
+
+		route.Get("/endurance-steps", workouts.ListSteps)
+		route.Put("/endurance-steps/{id}", workouts.UpsertStep).Where("id", routing.UUID)
+		route.Get("/endurance-steps/{id}", workouts.ShowStep).Where("id", routing.UUID)
+		route.Delete("/endurance-steps/{id}", workouts.DestroyStep).Where("id", routing.UUID)
 	})
 }
 
