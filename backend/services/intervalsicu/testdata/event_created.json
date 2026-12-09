@@ -1,0 +1,19 @@
+{
+  "id": 424242,
+  "uid": "toro-workout-11111111-2222-4333-8444-555555555555",
+  "name": "5 x 1000m Intervals",
+  "category": "WORKOUT",
+  "type": "Run",
+  "start_date_local": "2026-12-10T00:00:00",
+  "description": "- Warm up 10m 5:30-6:00/km Pace\n- Interval 1000mtr 4:00-4:10/km Pace\n- Recovery 2m Z1 HR\n- Cool down 15m",
+  "moving_time": 3120,
+  "workout_doc": {
+    "steps": [
+      {"type": "warmup", "label": "Warm up", "duration": 600, "target": {"units": "paceabs", "value": [330, 360]}},
+      {"type": "interval", "label": "Interval", "distance": 1000, "target": {"units": "paceabs", "value": [240, 250]}},
+      {"type": "recovery", "label": "Recovery", "duration": 120, "target": {"units": "hrzone", "value": 1}},
+      {"type": "cooldown", "label": "Cool down", "duration": 900}
+    ]
+  },
+  "icu_training_load": 85
+}

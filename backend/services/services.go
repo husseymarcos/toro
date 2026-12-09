@@ -11,6 +11,7 @@ import (
 	"app/services/feedback"
 	"app/services/guardrails"
 	"app/services/gymprofiles"
+	"app/services/intervalsicu"
 	"app/services/progression"
 	"app/services/readinesscheckins"
 	"app/services/shoes"
@@ -22,6 +23,7 @@ type Services struct {
 	Exercises         *exercises.Service
 	Feedback          *feedback.Service
 	GymProfiles       *gymprofiles.Service
+	IntervalsICU      *intervalsicu.Service
 	Progression       *progression.Service
 	ReadinessCheckins *readinesscheckins.Service
 	Shoes             *shoes.Service
@@ -36,6 +38,15 @@ func New(env *config.Env, app *laravel.App) Services {
 	var github feedback.GitHubClient
 	if token := env.String("GITHUB_TOKEN", ""); token != "" {
 		github = feedback.NewHTTPGitHubClient(token, env.String("GITHUB_REPO", "husseymarcos/toro"), nil)
+	}
+
+	// Intervals.icu sync is optional: without both env vars no
+	// client is configured and every sync entry point logs that
+	// the feature is disabled instead of failing (see
+	// services/intervalsicu).
+	var intervalsClient intervalsicu.Client
+	if apiKey, athleteID := env.String("INTERVALS_ICU_API_KEY", ""), env.String("INTERVALS_ICU_ATHLETE_ID", ""); apiKey != "" && athleteID != "" {
+		intervalsClient = intervalsicu.NewHTTPClient(athleteID, apiKey, nil)
 	}
 
 	// Coaching guardrails configuration: the weekly ramp cap
@@ -63,6 +74,7 @@ func New(env *config.Env, app *laravel.App) Services {
 		Progression: progression.New(progression.ParseIncrements(
 			env.String("PROGRESSION_INCREMENTS", ""))),
 		ReadinessCheckins: readinesscheckins.New(),
+		IntervalsICU:      intervalsicu.New(intervalsClient),
 		TrainingBlocks:    trainingblocks.New(guardOpts),
 		Workouts:          workouts.New(guardOpts),
 	}

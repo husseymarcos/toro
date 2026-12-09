@@ -1,0 +1,41 @@
+[
+  {
+    "id": 987654321,
+    "name": "Morning Tempo",
+    "type": "Run",
+    "start_date_local": "2026-12-08T07:30:00",
+    "description": "Felt strong on the rise.",
+    "distance": 10042,
+    "moving_time": 3012,
+    "total_elevation_gain": 85,
+    "average_heartrate": 152,
+    "perceived_exertion": 7
+  },
+  {
+    "id": 987654322,
+    "name": "Lunch Ride",
+    "type": "Ride",
+    "start_date_local": "2026-12-08T12:15:00",
+    "distance": 40210,
+    "moving_time": 5400,
+    "total_elevation_gain": 320,
+    "average_heartrate": 138,
+    "perceived_exertion": 6
+  },
+  {
+    "id": 987654323,
+    "name": "Pool Session",
+    "type": "Swim",
+    "start_date_local": "2026-12-09T06:00:00",
+    "distance": 2000,
+    "moving_time": 2400,
+    "perceived_exertion": 5
+  },
+  {
+    "id": 987654324,
+    "name": "Strength Circuit",
+    "type": "WeightTraining",
+    "start_date_local": "2026-12-09T18:00:00",
+    "moving_time": 3600
+  }
+]
