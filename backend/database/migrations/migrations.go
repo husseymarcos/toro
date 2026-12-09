@@ -16,4 +16,6 @@ var All = []db.Migration{
 	{Name: "2026_12_09_000007_create_gym_profiles_table", Run: createGymProfilesTable},
 	{Name: "2026_12_09_000008_create_workout_exercises_table", Run: createWorkoutExercisesTable},
 	{Name: "2026_12_09_000009_create_workout_sets_table", Run: createWorkoutSetsTable},
+	{Name: "2026_12_09_000010_create_endurance_steps_table", Run: createEnduranceStepsTable},
+	{Name: "2026_12_09_000011_create_endurance_telemetry_table", Run: createEnduranceTelemetryTable},
 }

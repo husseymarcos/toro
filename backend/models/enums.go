@@ -39,6 +39,19 @@ const (
 )
 
 const (
+	StepTypeWarmup   = "warmup"
+	StepTypeInterval = "interval"
+	StepTypeRecovery = "recovery"
+	StepTypeSteady   = "steady"
+	StepTypeCooldown = "cooldown"
+)
+
+const (
+	TargetTypeTime     = "time"
+	TargetTypeDistance = "distance"
+)
+
+const (
 	FeedbackStatusOpen       = "open"
 	FeedbackStatusInProgress = "in_progress"
 	FeedbackStatusDone       = "done"
