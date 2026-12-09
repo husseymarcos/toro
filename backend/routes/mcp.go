@@ -36,8 +36,8 @@ func MCP(route *routing.Router, _ *config.Config) {
 }
 
 // newServer builds the MCP server named "toro" with every tool registered.
-// Later tickets (#48 read tools, #50 write tools) add their tools here
-// through addTool, each with typed input/output structs.
+// The #50 write tools will join the read tools here through
+// addTool, each with typed input/output structs.
 func newServer() *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "toro",
@@ -45,6 +45,11 @@ func newServer() *mcp.Server {
 	}, nil)
 
 	addTool(server, "ping", "Replies pong. Proves the MCP wiring end to end.", ping)
+	addTool(server, "get_training_summary", "Completed training over the trailing window (days, default 7, max 365, ending today): lift sessions, weighted sets per muscle (primary 1.0, secondary 0.5 per performed non-warm-up set), completed run count and run distance in kilometres (km), the weekly km trend per ISO week, and average readiness (mean energy 1-5, average soreness 1-5, average sleep in hours). Distances are in km.", getTrainingSummary)
+	addTool(server, "get_plan", "Live workouts scheduled between start_date and end_date inclusive (YYYY-MM-DD dates, max 366 days) ordered by scheduled_date, plus the active training block overlapping the range. Dates are YYYY-MM-DD calendar dates.", getPlan)
+	addTool(server, "get_workout_detail", "Full detail for one workout by workout_id (UUID): set-by-set lift log with weights in kg and volume in kg, estimated 1RM in kg, or endurance steps and telemetry with distance in metres (m), average pace in sec/km, swim pace in sec/100m, and target pace ranges in sec/km. Includes the derived post-workout summary (volumes in kg, pace in sec/km).", getWorkoutDetail)
+	addTool(server, "get_exercise_history", "Performed history for one exercise by exercise_id (UUID): sessions oldest first with every logged set (weight in kg), per-session volume in kg and best estimated 1RM in kg (Epley), all-time personal records in kg, and the estimated-1RM trend in kg.", getExerciseHistory)
+	addTool(server, "get_readiness_log", "Live daily readiness check-ins over the trailing window (days, default 7, max 365, ending today), oldest date first: bodyweight in kg, sleep in hours, soreness and energy each on a 1-5 scale.", getReadinessLog)
 	addTool(server, "list_feedback", "Lists in-app feedback items (soft-deleted items excluded), optionally filtered by status and/or category. Each item includes its capture context and screenshot reference (screenshot_url holds the stored path or URL).", listFeedback)
 	addTool(server, "update_feedback", "Triages one feedback item: moves its status forward (open -> in_progress -> done, or open -> done), appends a triage note, and optionally links a GitHub issue URL. Invalid transitions and unknown ids return an error.", updateFeedback)
 

@@ -30,6 +30,16 @@ import (
 // bearer token. The MCP SDK client needs real HTTP, which the in-process
 // laraveltest client cannot serve, so this builds the app directly.
 func newMCPTestServer(t *testing.T) (string, string) {
+	baseURL, token, _ := newMCPTestServerCtx(t)
+
+	return baseURL, token
+}
+
+// newMCPTestServerCtx is newMCPTestServer plus the application
+// context, so read-tool tests can seed rows that have no REST
+// write surface (endurance telemetry, library exercises) in the
+// same database the HTTP server serves.
+func newMCPTestServerCtx(t *testing.T) (string, string, context.Context) {
 	t.Helper()
 
 	opts := bootstrap.Options()
@@ -79,7 +89,7 @@ func newMCPTestServer(t *testing.T) (string, string) {
 	server := httptest.NewServer(app)
 	t.Cleanup(server.Close)
 
-	return server.URL, plain
+	return server.URL, plain, ctx
 }
 
 type bearerRoundTripper struct {
@@ -128,8 +138,14 @@ func TestMCPClientListsToolsAndCallsPing(t *testing.T) {
 	for _, tool := range tools.Tools {
 		names = append(names, tool.Name)
 	}
-	if len(names) != 3 || !slices.Contains(names, "ping") || !slices.Contains(names, "list_feedback") || !slices.Contains(names, "update_feedback") {
-		t.Fatalf("tools = %v, want exactly [ping list_feedback update_feedback]", names)
+	wantTools := []string{"ping", "list_feedback", "update_feedback", "get_training_summary", "get_plan", "get_workout_detail", "get_exercise_history", "get_readiness_log"}
+	if len(names) != len(wantTools) {
+		t.Fatalf("tools = %v, want exactly %v", names, wantTools)
+	}
+	for _, want := range wantTools {
+		if !slices.Contains(names, want) {
+			t.Fatalf("tools = %v, want it to include %q (all: %v)", names, want, wantTools)
+		}
 	}
 
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{

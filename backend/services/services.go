@@ -12,19 +12,21 @@ import (
 	"app/services/guardrails"
 	"app/services/gymprofiles"
 	"app/services/progression"
+	"app/services/readinesscheckins"
 	"app/services/shoes"
 	"app/services/trainingblocks"
 	"app/services/workouts"
 )
 
 type Services struct {
-	Exercises      *exercises.Service
-	Feedback       *feedback.Service
-	GymProfiles    *gymprofiles.Service
-	Progression    *progression.Service
-	Shoes          *shoes.Service
-	TrainingBlocks *trainingblocks.Service
-	Workouts       *workouts.Service
+	Exercises         *exercises.Service
+	Feedback          *feedback.Service
+	GymProfiles       *gymprofiles.Service
+	Progression       *progression.Service
+	ReadinessCheckins *readinesscheckins.Service
+	Shoes             *shoes.Service
+	TrainingBlocks    *trainingblocks.Service
+	Workouts          *workouts.Service
 }
 
 func New(env *config.Env, app *laravel.App) Services {
@@ -60,8 +62,9 @@ func New(env *config.Env, app *laravel.App) Services {
 		// malformed values fall back to the defaults.
 		Progression: progression.New(progression.ParseIncrements(
 			env.String("PROGRESSION_INCREMENTS", ""))),
-		TrainingBlocks: trainingblocks.New(guardOpts),
-		Workouts:       workouts.New(guardOpts),
+		ReadinessCheckins: readinesscheckins.New(),
+		TrainingBlocks:    trainingblocks.New(guardOpts),
+		Workouts:          workouts.New(guardOpts),
 	}
 }
 
