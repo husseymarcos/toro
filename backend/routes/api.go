@@ -41,6 +41,7 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Get("/workouts", workouts.List)
 		route.Put("/workouts/{id}", workouts.Upsert).Where("id", routing.UUID)
 		route.Get("/workouts/{id}", workouts.Show).Where("id", routing.UUID)
+		route.Get("/workouts/{id}/summary", workouts.Summary).Where("id", routing.UUID)
 		route.Delete("/workouts/{id}", workouts.Destroy).Where("id", routing.UUID)
 
 		route.Get("/workout-exercises", workouts.ListExercises)
