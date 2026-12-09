@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -123,8 +124,12 @@ func TestMCPClientListsToolsAndCallsPing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list tools: %v", err)
 	}
-	if len(tools.Tools) != 1 || tools.Tools[0].Name != "ping" {
-		t.Fatalf("tools = %+v, want exactly [ping]", tools.Tools)
+	names := make([]string, 0, len(tools.Tools))
+	for _, tool := range tools.Tools {
+		names = append(names, tool.Name)
+	}
+	if len(names) != 3 || !slices.Contains(names, "ping") || !slices.Contains(names, "list_feedback") || !slices.Contains(names, "update_feedback") {
+		t.Fatalf("tools = %v, want exactly [ping list_feedback update_feedback]", names)
 	}
 
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{

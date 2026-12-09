@@ -2,14 +2,22 @@ package routes
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"net/url"
 	"runtime/debug"
+	"slices"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.laravel.com/config"
 	"go.laravel.com/routing"
+	"uuid"
 
+	"app/models"
+	"app/services"
 	"app/services/apitokens"
+	feedbacksvc "app/services/feedback"
 )
 
 // MCP mounts Toro's remote MCP server (SPEC.md §3.5): a Streamable HTTP
@@ -28,8 +36,8 @@ func MCP(route *routing.Router, _ *config.Config) {
 }
 
 // newServer builds the MCP server named "toro" with every tool registered.
-// Later tickets (#48 read tools, #50 write tools, #52 feedback tools) add
-// their tools here through addTool, each with typed input/output structs.
+// Later tickets (#48 read tools, #50 write tools) add their tools here
+// through addTool, each with typed input/output structs.
 func newServer() *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "toro",
@@ -37,6 +45,8 @@ func newServer() *mcp.Server {
 	}, nil)
 
 	addTool(server, "ping", "Replies pong. Proves the MCP wiring end to end.", ping)
+	addTool(server, "list_feedback", "Lists in-app feedback items (soft-deleted items excluded), optionally filtered by status and/or category. Each item includes its capture context and screenshot reference (screenshot_url holds the stored path or URL).", listFeedback)
+	addTool(server, "update_feedback", "Triages one feedback item: moves its status forward (open -> in_progress -> done, or open -> done), appends a triage note, and optionally links a GitHub issue URL. Invalid transitions and unknown ids return an error.", updateFeedback)
 
 	return server
 }
@@ -56,6 +66,147 @@ type pingOutput struct {
 
 func ping(_ context.Context, _ *mcp.CallToolRequest, _ pingInput) (*mcp.CallToolResult, pingOutput, error) {
 	return nil, pingOutput{Message: "pong"}, nil
+}
+
+// feedbackStatusValues and feedbackCategoryValues are the triage
+// enums the feedback tools accept, mirroring the REST contract. The
+// MCP SDK validates types from the input structs but cannot constrain
+// string enums, so the handlers check membership themselves and fail
+// with a tool error.
+var (
+	feedbackStatusValues = []string{
+		models.FeedbackStatusOpen,
+		models.FeedbackStatusInProgress,
+		models.FeedbackStatusDone,
+	}
+	feedbackCategoryValues = []string{
+		models.FeedbackCategoryBug,
+		models.FeedbackCategoryUX,
+		models.FeedbackCategoryIdea,
+		models.FeedbackCategoryCoach,
+	}
+)
+
+// feedbackItemOutput is one feedback item as the feedback tools
+// return it. screenshot_url carries the stored screenshot_path value
+// verbatim: a client-supplied URL or a server disk path under
+// feedback/{id}/. context is the capture context object (with any
+// triage_notes appended by update_feedback); it is an empty object
+// when no context was recorded, never null.
+type feedbackItemOutput struct {
+	ID              string         `json:"id" jsonschema:"feedback item UUID"`
+	Category        string         `json:"category" jsonschema:"bug, ux, idea, or coach"`
+	Message         string         `json:"message" jsonschema:"the reported bug, friction, or idea"`
+	ScreenName      *string        `json:"screen_name" jsonschema:"app screen where the feedback was captured, null when unknown"`
+	Context         map[string]any `json:"context" jsonschema:"capture context (app version, device, active workout) plus any triage_notes"`
+	ScreenshotURL   *string        `json:"screenshot_url" jsonschema:"stored screenshot path or URL, null when none was captured"`
+	Status          string         `json:"status" jsonschema:"open, in_progress, or done"`
+	GitHubIssueURL  *string        `json:"github_issue_url" jsonschema:"linked GitHub issue URL, null until linked"`
+	CreatedAt       time.Time      `json:"created_at" jsonschema:"server creation timestamp"`
+	UpdatedAt       time.Time      `json:"updated_at" jsonschema:"server last-write timestamp"`
+	ClientUpdatedAt time.Time      `json:"client_updated_at" jsonschema:"client write time used for last-write-wins resolution"`
+}
+
+func feedbackView(item models.FeedbackItem) feedbackItemOutput {
+	view := feedbackItemOutput{
+		ID:              item.ID.String(),
+		Category:        item.Category,
+		Message:         item.Message,
+		ScreenName:      item.ScreenName,
+		Context:         map[string]any{},
+		ScreenshotURL:   item.ScreenshotPath,
+		Status:          item.Status,
+		GitHubIssueURL:  item.GitHubIssueURL,
+		CreatedAt:       item.CreatedAt,
+		UpdatedAt:       item.UpdatedAt,
+		ClientUpdatedAt: item.ClientUpdatedAt,
+	}
+	if item.Context != nil {
+		view.Context = item.Context.V
+	}
+
+	return view
+}
+
+type listFeedbackInput struct {
+	Status   *string `json:"status,omitempty" jsonschema:"only return items in this triage status: open, in_progress, or done"`
+	Category *string `json:"category,omitempty" jsonschema:"only return items in this category: bug, ux, idea, or coach"`
+}
+
+type listFeedbackOutput struct {
+	Items []feedbackItemOutput `json:"items" jsonschema:"feedback items, least recently updated first"`
+}
+
+// listFeedback reads the triage queue through the shared feedback
+// service. Soft-deleted items are excluded: unlike the REST delta
+// pull, this tool backs agent triage, not offline sync.
+func listFeedback(ctx context.Context, _ *mcp.CallToolRequest, in listFeedbackInput) (*mcp.CallToolResult, listFeedbackOutput, error) {
+	filters := feedbacksvc.ListFilters{}
+	if in.Status != nil {
+		if !slices.Contains(feedbackStatusValues, *in.Status) {
+			return nil, listFeedbackOutput{}, fmt.Errorf("list_feedback: invalid status %q: want one of open, in_progress, done", *in.Status)
+		}
+		filters.Status = in.Status
+	}
+	if in.Category != nil {
+		if !slices.Contains(feedbackCategoryValues, *in.Category) {
+			return nil, listFeedbackOutput{}, fmt.Errorf("list_feedback: invalid category %q: want one of bug, ux, idea, coach", *in.Category)
+		}
+		filters.Category = in.Category
+	}
+
+	items, err := services.From(ctx).Feedback.List(ctx, filters)
+	if err != nil {
+		return nil, listFeedbackOutput{}, err
+	}
+
+	out := listFeedbackOutput{Items: []feedbackItemOutput{}}
+	for _, item := range items {
+		if item.DeletedAt != nil {
+			continue
+		}
+		out.Items = append(out.Items, feedbackView(item))
+	}
+
+	return nil, out, nil
+}
+
+type updateFeedbackInput struct {
+	ID             string  `json:"id" jsonschema:"feedback item UUID to update"`
+	Status         string  `json:"status" jsonschema:"new triage status: open, in_progress, or done (forward moves only)"`
+	Notes          string  `json:"notes" jsonschema:"triage note to append to the item"`
+	GitHubIssueURL *string `json:"github_issue_url,omitempty" jsonschema:"GitHub issue URL to link to the item"`
+}
+
+type updateFeedbackOutput struct {
+	Item feedbackItemOutput `json:"item" jsonschema:"the feedback item after the update"`
+}
+
+// updateFeedback triages one item through the shared feedback
+// service. Service errors (unknown or deleted id, invalid status
+// transition) reach the caller as tool errors, as do the input
+// checks here: a malformed UUID, an unknown status, or a
+// github_issue_url that is not an absolute http(s) URL.
+func updateFeedback(ctx context.Context, _ *mcp.CallToolRequest, in updateFeedbackInput) (*mcp.CallToolResult, updateFeedbackOutput, error) {
+	id, err := uuid.Parse(in.ID)
+	if err != nil {
+		return nil, updateFeedbackOutput{}, fmt.Errorf("update_feedback: invalid id %q: want a UUID", in.ID)
+	}
+	if !slices.Contains(feedbackStatusValues, in.Status) {
+		return nil, updateFeedbackOutput{}, fmt.Errorf("update_feedback: invalid status %q: want one of open, in_progress, done", in.Status)
+	}
+	if in.GitHubIssueURL != nil && *in.GitHubIssueURL != "" {
+		if parsed, err := url.Parse(*in.GitHubIssueURL); err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return nil, updateFeedbackOutput{}, fmt.Errorf("update_feedback: invalid github_issue_url %q: want an absolute http(s) URL", *in.GitHubIssueURL)
+		}
+	}
+
+	item, err := services.From(ctx).Feedback.Update(ctx, id, in.Status, in.Notes, in.GitHubIssueURL, nil)
+	if err != nil {
+		return nil, updateFeedbackOutput{}, err
+	}
+
+	return nil, updateFeedbackOutput{Item: feedbackView(item)}, nil
 }
 
 // serverVersion returns the version stamped into the binary at build time:
