@@ -2758,7 +2758,7 @@ paths:
                 duration_sec: 253
                 avg_pace_sec_km: 253
                 avg_hr: 161
-              route_polyline: '}~wErx{??'
+              route_polyline: '_p~iF~ps|U_ulLnnqC_mqNvxq`X'
               client_updated_at: '2026-12-09T09:30:00Z'
       responses:
         '200':
@@ -2785,7 +2785,7 @@ paths:
                   duration_sec: 253
                   avg_pace_sec_km: 253
                   avg_hr: 161
-                route_polyline: '}~wErx{??'
+                route_polyline: '_p~iF~ps|U_ulLnnqC_mqNvxq`X'
                 created_at: '2026-12-09T08:05:00Z'
                 updated_at: '2026-12-09T09:31:00Z'
                 deleted_at: null
@@ -2814,7 +2814,7 @@ paths:
                   duration_sec: 253
                   avg_pace_sec_km: 253
                   avg_hr: 161
-                route_polyline: '}~wErx{??'
+                route_polyline: '_p~iF~ps|U_ulLnnqC_mqNvxq`X'
                 created_at: '2026-12-09T08:05:00Z'
                 updated_at: '2026-12-09T09:31:00Z'
                 deleted_at: null
@@ -2857,7 +2857,7 @@ paths:
                   duration_sec: 253
                   avg_pace_sec_km: 253
                   avg_hr: 161
-                route_polyline: '}~wErx{??'
+                route_polyline: '_p~iF~ps|U_ulLnnqC_mqNvxq`X'
                 created_at: '2026-12-09T08:05:00Z'
                 updated_at: '2026-12-09T09:31:00Z'
                 deleted_at: null
@@ -2907,7 +2907,7 @@ paths:
                   duration_sec: 253
                   avg_pace_sec_km: 253
                   avg_hr: 161
-                route_polyline: '}~wErx{??'
+                route_polyline: '_p~iF~ps|U_ulLnnqC_mqNvxq`X'
                 created_at: '2026-12-09T08:05:00Z'
                 updated_at: '2026-12-09T10:00:00Z'
                 deleted_at: '2026-12-09T10:00:00Z'
@@ -2955,7 +2955,7 @@ paths:
                   duration_sec: 253
                   avg_pace_sec_km: 253
                   avg_hr: 161
-                route_polyline: '}~wErx{??'
+                route_polyline: '_p~iF~ps|U_ulLnnqC_mqNvxq`X'
                 created_at: '2026-12-09T08:05:00Z'
                 updated_at: '2026-12-09T09:31:00Z'
                 deleted_at: null
@@ -2964,6 +2964,62 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/workouts/{id}/telemetry:
+    put:
+      tags:
+      - Endurance Telemetry
+      operationId: upsertWorkoutTelemetry
+      summary: Upload the telemetry recorded for a workout
+      description: 'Recorder upload (issue #39): stores the distance, average pace, elevation gain, average heart
+        rate, splits, and encoded polyline (Google encoded polyline format, precision 5, at most 200000 characters)
+        recorded for the workout named in the path. This is the same record `PUT /api/endurance-telemetry/{id}`
+        serves, addressed by its workout: the body follows `EnduranceTelemetryUpsertRequest` except `workout_id`
+        is optional (the path is authoritative; a present `workout_id` must match it). A workout carries at most
+        one telemetry record: re-uploads reuse the record''s `id`, so replaying the same request is a no-op.
+        Conflicts resolve last-write-wins on `client_updated_at`, exactly as the standalone resource. Any change
+        advances the parent workout''s `updated_at`. Shoe mileage derives from the stored distance on read, so
+        uploading telemetry for a completed run with a `shoe_id` moves that shoe''s `total_km` with no shoe write.'
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnduranceTelemetryWorkoutUploadRequest'
+            example:
+              id: e1111111-1111-4111-8111-111111111111
+              distance_m: 10042.0
+              avg_pace_sec_km: 312
+              elevation_gain_m: 85
+              avg_hr: 152
+              splits:
+              - index: 0
+                distance_m: 1000
+                duration_sec: 250
+                avg_pace_sec_km: 250
+                avg_hr: 158
+              route_polyline: '_p~iF~ps|U_ulLnnqC_mqNvxq`X'
+              client_updated_at: '2026-12-09T09:30:00Z'
+      responses:
+        '200':
+          description: Existing telemetry record replaced (or a superseded stale write); the stored row is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnduranceTelemetry'
+        '201':
+          description: New telemetry record created; the stored row is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnduranceTelemetry'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/readiness-checkins/{id}:
     put:
       tags:
@@ -5543,12 +5599,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Split'
-          description: Per-split breakdowns (stored as splits_json per SPEC §4).
+          description: Per-split breakdowns (stored as splits_json per SPEC §4), at most
+            10000 entries; stored verbatim as sent.
         route_polyline:
           type:
           - string
           - 'null'
-          description: Encoded GPS route polyline; null when no route was recorded.
+          description: Encoded GPS route polyline (Google encoded polyline format, precision 5),
+            at most 200000 characters; null when no route was recorded.
         created_at:
           type: string
           format: date-time
@@ -5587,7 +5645,7 @@ components:
           duration_sec: 253
           avg_pace_sec_km: 253
           avg_hr: 161
-        route_polyline: '}~wErx{??'
+        route_polyline: '_p~iF~ps|U_ulLnnqC_mqNvxq`X'
         created_at: '2026-12-09T08:05:00Z'
         updated_at: '2026-12-09T09:31:00Z'
         deleted_at: null
@@ -5638,12 +5696,74 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Split'
-          description: Per-split breakdowns (stored as splits_json per SPEC §4).
+          description: Per-split breakdowns (stored as splits_json per SPEC §4), at most
+            10000 entries; stored verbatim as sent.
         route_polyline:
           type:
           - string
           - 'null'
-          description: Encoded GPS route polyline; null when no route was recorded.
+          description: Encoded GPS route polyline (Google encoded polyline format, precision 5),
+            at most 200000 characters; null when no route was recorded.
+        client_updated_at:
+          type: string
+          format: date-time
+          description: Client-supplied write time (UTC, RFC 3339) used for last-write-wins conflict resolution.
+      additionalProperties: false
+    EnduranceTelemetryWorkoutUploadRequest:
+      type: object
+      description: 'Recorder upload payload (`PUT /api/workouts/{id}/telemetry`): the writable fields of
+        `EnduranceTelemetryUpsertRequest` except that `workout_id` is not required — the path supplies it,
+        and a present `workout_id` must match the path. Server-managed `created_at`/`updated_at`/`deleted_at`
+        are excluded; the server sets them.'
+      required:
+      - id
+      - client_updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Client-generated primary key (UUID). Generated by the creating client; never an auto-increment
+            id.
+        workout_id:
+          type: string
+          format: uuid
+          description: Parent workout. Optional on this payload (the path is authoritative); when present it must
+            match the workout id in the path.
+        distance_m:
+          type:
+          - number
+          - 'null'
+          minimum: 0
+          description: Total recorded distance in metres.
+        avg_pace_sec_km:
+          type:
+          - number
+          - 'null'
+          minimum: 0
+          description: Average pace in sec/km over the whole workout.
+        elevation_gain_m:
+          type:
+          - number
+          - 'null'
+          description: Total elevation gain in metres.
+        avg_hr:
+          type:
+          - number
+          - 'null'
+          minimum: 0
+          description: Average heart rate (bpm).
+        splits:
+          type: array
+          items:
+            $ref: '#/components/schemas/Split'
+          description: Per-split breakdowns (stored as splits_json per SPEC §4), at most
+            10000 entries; stored verbatim as sent.
+        route_polyline:
+          type:
+          - string
+          - 'null'
+          description: Encoded GPS route polyline (Google encoded polyline format, precision 5),
+            at most 200000 characters; null when no route was recorded.
         client_updated_at:
           type: string
           format: date-time
