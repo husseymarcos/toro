@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/services/exercises"
+	"app/services/progression"
 )
 
 // Contract error responses follow openapi.yaml: every API error is
@@ -56,6 +57,9 @@ func fail(err error) *web.Response {
 		})
 	}
 
+	if errors.Is(err, progression.ErrNotFound) {
+		return notFound()
+	}
 	return web.Fail(err)
 }
 
