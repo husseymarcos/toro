@@ -35,8 +35,10 @@ import (
 // Source equipment strings normalize to this vocabulary as follows:
 // the source values "barbell", "dumbbell", "cable" and "machine" map to
 // themselves; "body only" and a missing (null) equipment map to
-// "bodyweight" (every null entry upstream is a bodyweight movement such
-// as a stretch or push-up); "kettlebells" and "bands" singularize to
+// "bodyweight" (null entries upstream are bodyweight movements such
+// as stretches or push-ups, except the two source-ID overrides in
+// exerciseEquipmentOverrides whose instructions require a bar);
+// "kettlebells" and "bands" singularize to
 // "kettlebell" and "band"; multi-word values snake_case ("medicine
 // ball" -> "medicine_ball", "e-z curl bar" -> "ez_curl_bar"); "other"
 // stays "other" (the upstream catch-all for implements with no single
@@ -53,6 +55,16 @@ import (
 //
 //go:embed exercises.json
 var exerciseDataset []byte
+
+// exerciseEquipmentOverrides keyed by upstream source ID for entries
+// whose source equipment is null but whose instructions require an
+// implement: Inverted Row positions a bar in a rack, and Scapular
+// Pull-Up hangs from a pull-up bar (no vocabulary token of its own,
+// so it falls into "other").
+var exerciseEquipmentOverrides = map[string]string{
+	"Inverted_Row":     "barbell",
+	"Scapular_Pull-Up": "other",
+}
 
 var exerciseEquipmentMap = map[string]string{
 	"barbell":       "barbell",
@@ -108,8 +120,10 @@ func exercises(ctx context.Context) error {
 
 	// Upsert in chunks so each statement stays well under driver
 	// bound-parameter limits. The update list deliberately excludes
-	// deleted_at: re-seeding must not resurrect a soft-deleted row.
-	update := []string{"name", "primary_muscle", "secondary_muscles_json", "equipment", "cue_notes", "video_url", "is_custom", "client_updated_at"}
+	// deleted_at (re-seeding must not resurrect a soft-deleted row)
+	// and video_url (seeded rows carry none; a later write's video
+	// must survive a re-seed).
+	update := []string{"name", "primary_muscle", "secondary_muscles_json", "equipment", "cue_notes", "is_custom", "client_updated_at"}
 	for _, chunk := range chunkSlice(rows, 200) {
 		if _, err := model.Upsert(ctx, chunk, []string{"id"}, update...); err != nil {
 			return fmt.Errorf("seed exercises: upsert: %w", err)
@@ -173,6 +187,9 @@ func exerciseRow(entry exerciseSource) (models.Exercise, error) {
 }
 
 func normalizeEquipment(entry exerciseSource) (string, error) {
+	if normalized, ok := exerciseEquipmentOverrides[entry.ID]; ok {
+		return normalized, nil
+	}
 	if strings.Contains(strings.ToLower(entry.Name), "smith") {
 		return "smith_machine", nil
 	}
@@ -212,15 +229,17 @@ func normalizeCues(instructions []string) string {
 	return strings.Join(steps, "\n")
 }
 
-// deterministicExerciseID derives a stable UUID (version 5 layout per
-// RFC 9562) from an upstream source ID: SHA-256 over a Toro-namespaced
-// copy of the ID, first 16 bytes, with the version and variant bits
-// set. The same source ID always yields the same exercise ID.
+// deterministicExerciseID derives a stable UUID from an upstream
+// source ID: SHA-256 over a Toro-namespaced copy of the ID, first 16
+// bytes, with RFC 9562 version 8 layout (the version reserved for
+// custom derivations like this SHA-256 one; version 5 would claim a
+// SHA-1 name-based UUID) and the RFC 9562 variant bits set. The same
+// source ID always yields the same exercise ID.
 func deterministicExerciseID(sourceID string) uuid.UUID {
 	sum := sha256.Sum256([]byte("toro/exercises/free-exercise-db/v1:" + sourceID))
 	var id uuid.UUID
 	copy(id[:], sum[:16])
-	id[6] = (id[6] & 0x0f) | 0x50
+	id[6] = (id[6] & 0x0f) | 0x80
 	id[8] = (id[8] & 0x3f) | 0x80
 	return id
 }

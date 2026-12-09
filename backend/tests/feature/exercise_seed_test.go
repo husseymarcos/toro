@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"uuid"
 
@@ -126,6 +127,22 @@ func TestExerciseSeederNormalizesKnownExercises(t *testing.T) {
 		t.Errorf("decline push-up primary_muscle = %q, want Chest", pushUp.PrimaryMuscle)
 	}
 
+	invertedRow, ok := byName["Inverted Row"]
+	if !ok {
+		t.Fatal("seeded library is missing Inverted Row")
+	}
+	if invertedRow.Equipment == nil || *invertedRow.Equipment != "barbell" {
+		t.Errorf("inverted row equipment = %v, want barbell (its instructions position a bar in a rack)", invertedRow.Equipment)
+	}
+
+	scapular, ok := byName["Scapular Pull-Up"]
+	if !ok {
+		t.Fatal("seeded library is missing Scapular Pull-Up")
+	}
+	if scapular.Equipment == nil || *scapular.Equipment != "other" {
+		t.Errorf("scapular pull-up equipment = %v, want other (it hangs from a pull-up bar)", scapular.Equipment)
+	}
+
 	halo, ok := byName["Kettlebell Halo with Overhead Extension"]
 	if !ok {
 		t.Fatal("seeded library is missing Kettlebell Halo with Overhead Extension")
@@ -164,6 +181,13 @@ func TestExerciseSeederIsIdempotent(t *testing.T) {
 		firstIDs[row.ID] = row.Name
 	}
 
+	// A video URL written after seeding must survive a re-seed:
+	// seeded rows carry none, so the upsert must not clear the column.
+	videoRow := first[0]
+	if err := model.Update(ctx, &videoRow, db.Values{"video_url": "https://example.com/bench-press.mp4"}); err != nil {
+		t.Fatalf("set video_url on seeded exercise: %v", err)
+	}
+
 	client.Seed("exercises")
 	second, err := model.Query[models.Exercise]().Get(ctx)
 	if err != nil {
@@ -181,6 +205,9 @@ func TestExerciseSeederIsIdempotent(t *testing.T) {
 		}
 		if name != row.Name {
 			t.Errorf("exercise id %s changed name %q -> %q between seeds", row.ID, name, row.Name)
+		}
+		if row.ID == videoRow.ID && (row.VideoURL == nil || *row.VideoURL != "https://example.com/bench-press.mp4") {
+			t.Errorf("re-seed cleared video_url on %s: got %v, want the URL written after the first seed", row.Name, row.VideoURL)
 		}
 	}
 }
