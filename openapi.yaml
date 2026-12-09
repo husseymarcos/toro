@@ -2828,6 +2828,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
     get:
       tags:
       - Readiness Check-ins
@@ -2895,6 +2897,8 @@ paths:
                 updated_at: '2026-12-09T10:00:00Z'
                 deleted_at: '2026-12-09T10:00:00Z'
                 client_updated_at: '2026-12-09T09:30:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -3565,6 +3569,19 @@ components:
               fields:
                 status:
                 - 'Cannot move feedback status from "done" to "open".'
+    Conflict:
+      description: The write conflicts with existing live data (for readiness check-ins, another check-in already owns the date).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              code: conflict
+              message: A readiness check-in already exists for this date.
+              fields:
+                date:
+                - A readiness check-in already exists for this date.
   schemas:
     Discipline:
       type: string

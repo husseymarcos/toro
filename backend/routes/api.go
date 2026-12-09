@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/handlers/feedback"
+	"app/handlers/readinesscheckins"
 	"app/services/apitokens"
 )
 
@@ -21,6 +22,11 @@ func API(route *routing.Router, cfg *config.Config) {
 		// Both prefixes serve the same handlers; /feedback-items is
 		// the canonical name in openapi.yaml.
 		feedbackRoutes(route, "/feedback")
+
+		route.Get("/readiness-checkins", readinesscheckins.List)
+		route.Put("/readiness-checkins/{id}", readinesscheckins.Upsert)
+		route.Get("/readiness-checkins/{id}", readinesscheckins.Show)
+		route.Delete("/readiness-checkins/{id}", readinesscheckins.Destroy)
 	})
 }
 
