@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	laravel "go.laravel.com"
@@ -26,6 +27,14 @@ import (
 // alive-only operations (status transitions, screenshot uploads)
 // also report it for soft-deleted items.
 var ErrNotFound = errors.New("feedback: no feedback item with that id")
+
+// ErrStaleWrite means a server-time write (nil clientUpdatedAt, the
+// MCP path) lost last-write-wins: the normalized server receipt time
+// is behind the stored client_updated_at, typically because a
+// capturing device's clock is ahead of the server's. The write is
+// refused rather than overriding the newer client write or silently
+// dropping the triage note.
+var ErrStaleWrite = errors.New("feedback: write is older than the stored feedback item")
 
 // InvalidTransitionError means a status change was asked for that the
 // triage flow does not allow. Feedback only moves forward: open to
@@ -338,6 +347,118 @@ func (s *Service) Transition(ctx context.Context, id uuid.UUID, status string, c
 	}
 
 	return row, nil
+}
+
+// Update applies one MCP triage write to a live feedback item: it
+// moves the status forward through the same flow as Transition,
+// appends notes to the item's capture context under triage_notes
+// (each entry carries the write time, the resulting status, and the
+// note text), and sets github_issue_url when a non-empty value is
+// supplied. A call that changes nothing — same status, blank notes,
+// no GitHub URL — is a no-op returning the stored row.
+//
+// Writes compete last-write-wins on client_updated_at like every
+// other write. With an explicit clientUpdatedAt, a stale time leaves
+// the row untouched, as in Transition. With a nil clientUpdatedAt
+// (the MCP path) the write is stamped with the normalized server
+// receipt time: a receipt behind the stored client_updated_at
+// reports ErrStaleWrite instead of overriding the newer client
+// write, while an exact tie with the stored timestamp advances one
+// tick so back-to-back server writes can still proceed and
+// client_updated_at stays strictly increasing for later sync
+// writes. Soft-deleted items report ErrNotFound, as in Transition.
+func (s *Service) Update(ctx context.Context, id uuid.UUID, status, notes string, githubIssueURL *string, clientUpdatedAt *time.Time) (models.FeedbackItem, error) {
+	var row models.FeedbackItem
+
+	err := db.Transaction(ctx, func(ctx context.Context) error {
+		existing, err := lockItem(ctx, id)
+		if err != nil {
+			if db.IsNotFound(err) {
+				return ErrNotFound
+			}
+
+			return err
+		}
+		if existing.DeletedAt != nil {
+			return ErrNotFound
+		}
+
+		effective := normalizeTime(ctx, date.Now(ctx))
+		if clientUpdatedAt != nil {
+			effective = normalizeTime(ctx, *clientUpdatedAt)
+			if !effective.After(existing.ClientUpdatedAt) {
+				row = existing
+
+				return nil
+			}
+		} else if effective.Before(existing.ClientUpdatedAt) {
+			return ErrStaleWrite
+		} else if effective.Equal(existing.ClientUpdatedAt) {
+			effective = existing.ClientUpdatedAt.Add(db.From(ctx).TimePrecision())
+		}
+
+		if status != existing.Status && !CanTransition(existing.Status, status) {
+			return &InvalidTransitionError{From: existing.Status, To: status}
+		}
+
+		hasNote := strings.TrimSpace(notes) != ""
+		hasGitHubURL := githubIssueURL != nil && *githubIssueURL != ""
+		if status == existing.Status && !hasNote && !hasGitHubURL {
+			row = existing
+
+			return nil
+		}
+
+		existing.Status = status
+		if hasGitHubURL {
+			url := *githubIssueURL
+			existing.GitHubIssueURL = &url
+		}
+		if hasNote {
+			existing.Context = contextValue(triageContext(existing.Context, effective, status, notes))
+		}
+		existing.ClientUpdatedAt = effective
+		if err := model.Save(ctx, &existing); err != nil {
+			return err
+		}
+
+		row = existing
+
+		return nil
+	})
+	if err != nil {
+		return models.FeedbackItem{}, err
+	}
+
+	return row, nil
+}
+
+// triageContext returns the item's capture context with one triage
+// note appended under triage_notes. A context without a readable
+// triage_notes list starts a fresh one; the rest of the capture
+// context is carried over untouched. A later full-replace sync write
+// replaces the whole context, notes included, per the upsert
+// contract.
+func triageContext(current *db.JSON[map[string]any], at time.Time, status, notes string) map[string]any {
+	next := make(map[string]any)
+	if current != nil {
+		for key, value := range current.V {
+			next[key] = value
+		}
+	}
+
+	entries := []any{}
+	if previous, ok := next["triage_notes"].([]any); ok {
+		entries = append(entries, previous...)
+	}
+	entries = append(entries, map[string]any{
+		"at":     at.UTC().Format(time.RFC3339Nano),
+		"status": status,
+		"notes":  notes,
+	})
+	next["triage_notes"] = entries
+
+	return next
 }
 
 // AttachScreenshot stores an uploaded screenshot for a live feedback

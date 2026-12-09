@@ -64,7 +64,7 @@ claude mcp add --transport http toro http://127.0.0.1:8000/mcp \
   --header "Authorization: Bearer toro_…"
 ```
 
-Restart the agent session and ask it to call the `ping` tool — it replies `pong`. Today `ping` is the only tool; the training read/write and feedback tools from [`SPEC.md`](SPEC.md) §3.5 land next on this same endpoint. Any MCP client that speaks Streamable HTTP works: point it at `<your Toro URL>/mcp` with an `Authorization: Bearer …` header.
+Restart the agent session and ask it to call the `ping` tool — it replies `pong`. Agents can also triage in-app feedback on this endpoint: `list_feedback(status?, category?)` reads live items with their capture context and screenshot reference, and `update_feedback(id, status, notes, github_issue_url?)` moves an item forward through triage (`open -> in_progress -> done`), appends a triage note, and links a GitHub issue. The training read/write tools from [`SPEC.md`](SPEC.md) §3.5 land next on this same endpoint. Any MCP client that speaks Streamable HTTP works: point it at `<your Toro URL>/mcp` with an `Authorization: Bearer …` header.
 
 ## Docs
 
