@@ -52,6 +52,20 @@ go test ./...
 
 For Postgres (production), set `DB_CONNECTION=pgsql` with `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD` in `backend/.env` or the process environment — or set `DATABASE_URL=postgres://…` directly, which takes precedence. Build the single production binary with `go build -o app .` and run `./app` (plus `./app migrate --force` before serving new code).
 
+## Connect an agent
+
+Toro serves a remote MCP server at `/mcp` (Streamable HTTP, same binary) behind the same bearer tokens as `/api/*`. On a fresh install, create Toro's single user first (tokens belong to that user), then mint a token for your agent and register the endpoint with Claude Code:
+
+```sh
+cd backend
+go run . user:create               # once, on a fresh install — prompts for name, email, password
+go run . token:create claude-mcp   # prints the toro_… token once — store it now
+claude mcp add --transport http toro http://127.0.0.1:8000/mcp \
+  --header "Authorization: Bearer toro_…"
+```
+
+Restart the agent session and ask it to call the `ping` tool — it replies `pong`. Today `ping` is the only tool; the training read/write and feedback tools from [`SPEC.md`](SPEC.md) §3.5 land next on this same endpoint. Any MCP client that speaks Streamable HTTP works: point it at `<your Toro URL>/mcp` with an `Authorization: Bearer …` header.
+
 ## Docs
 
 - [`SPEC.md`](SPEC.md) — Full product, architecture, data model, MCP tool contract, and phased roadmap.
