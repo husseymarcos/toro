@@ -107,16 +107,19 @@ func Upsert(r *web.Request) *web.Response {
 		return validationFailed(convFields)
 	}
 
-	row, created, err := services.From(r).Workouts.UpsertWorkout(r, in)
+	row, created, warnings, err := services.From(r).Workouts.UpsertWorkout(r, in)
 	if err != nil {
 		return fail(err)
 	}
 
+	dto := workoutDTO(row)
+	dto.GuardrailWarnings = warnings
+
 	if created {
-		return web.Created(workoutDTO(row))
+		return web.Created(dto)
 	}
 
-	return web.JSON(workoutDTO(row))
+	return web.JSON(dto)
 }
 
 // Destroy soft-deletes a workout, last-write-wins on the optional

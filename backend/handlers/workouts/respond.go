@@ -7,6 +7,7 @@ import (
 	"uuid"
 
 	"app/models"
+	"app/services/guardrails"
 )
 
 // Response DTOs mirror the OpenAPI schemas exactly: nested arrays
@@ -46,6 +47,9 @@ type workoutResponse struct {
 	UpdatedAt            time.Time          `json:"updated_at"`
 	DeletedAt            *time.Time         `json:"deleted_at"`
 	ClientUpdatedAt      time.Time          `json:"client_updated_at"`
+	// GuardrailWarnings carries advisory guardrail warnings from
+	// the write that produced this response (omitted on reads).
+	GuardrailWarnings []guardrails.Violation `json:"guardrail_warnings,omitempty"`
 }
 
 type exerciseResponse struct {
@@ -64,6 +68,9 @@ type exerciseResponse struct {
 	UpdatedAt       time.Time     `json:"updated_at"`
 	DeletedAt       *time.Time    `json:"deleted_at"`
 	ClientUpdatedAt time.Time     `json:"client_updated_at"`
+	// GuardrailWarnings carries advisory guardrail warnings from
+	// the write that produced this response (omitted on reads).
+	GuardrailWarnings []guardrails.Violation `json:"guardrail_warnings,omitempty"`
 }
 
 type setResponse struct {
@@ -95,6 +102,9 @@ type stepResponse struct {
 	UpdatedAt       time.Time  `json:"updated_at"`
 	DeletedAt       *time.Time `json:"deleted_at"`
 	ClientUpdatedAt time.Time  `json:"client_updated_at"`
+	// GuardrailWarnings carries advisory guardrail warnings from
+	// the write that produced this response (omitted on reads).
+	GuardrailWarnings []guardrails.Violation `json:"guardrail_warnings,omitempty"`
 }
 
 type legResponse struct {

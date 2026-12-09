@@ -76,16 +76,19 @@ func UpsertExercise(r *web.Request) *web.Response {
 		return validationFailed(convFields)
 	}
 
-	row, created, err := services.From(r).Workouts.UpsertExercise(r, in)
+	row, created, warnings, err := services.From(r).Workouts.UpsertExercise(r, in)
 	if err != nil {
 		return fail(err)
 	}
 
+	dto := exerciseDTO(row)
+	dto.GuardrailWarnings = warnings
+
 	if created {
-		return web.Created(exerciseDTO(row))
+		return web.Created(dto)
 	}
 
-	return web.JSON(exerciseDTO(row))
+	return web.JSON(dto)
 }
 
 func DestroyExercise(r *web.Request) *web.Response {
@@ -236,7 +239,7 @@ func UpsertStep(r *web.Request) *web.Response {
 	if err != nil {
 		return fail(err)
 	}
-	if fields := unknownFlatFields(r, stepKeys); len(fields) > 0 {
+	if fields := unknownFlatFields(r, stepStandaloneKeys); len(fields) > 0 {
 		return validationFailed(fields)
 	}
 
@@ -258,16 +261,19 @@ func UpsertStep(r *web.Request) *web.Response {
 		return validationFailed(convFields)
 	}
 
-	row, created, err := services.From(r).Workouts.UpsertStep(r, in)
+	row, created, warnings, err := services.From(r).Workouts.UpsertStep(r, in)
 	if err != nil {
 		return fail(err)
 	}
 
+	dto := stepDTO(row)
+	dto.GuardrailWarnings = warnings
+
 	if created {
-		return web.Created(stepDTO(row))
+		return web.Created(dto)
 	}
 
-	return web.JSON(stepDTO(row))
+	return web.JSON(dto)
 }
 
 func DestroyStep(r *web.Request) *web.Response {

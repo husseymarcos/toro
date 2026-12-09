@@ -8,6 +8,8 @@ package trainingblocks
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"go.laravel.com/date"
@@ -16,17 +18,21 @@ import (
 	"uuid"
 
 	"app/models"
+	"app/services/guardrails"
 )
 
 // ErrNotFound means no training block exists with the given id.
 var ErrNotFound = errors.New("trainingblocks: no training block with that id")
 
-// Service persists training blocks. It is stateless.
-type Service struct{}
+// Service persists training blocks. It carries the guardrails
+// options every block write is checked against.
+type Service struct {
+	guardrails guardrails.Options
+}
 
 // New builds the training-block service.
-func New() *Service {
-	return &Service{}
+func New(opts guardrails.Options) *Service {
+	return &Service{guardrails: opts}
 }
 
 // Input is a full training block as written by one sync upsert:
@@ -41,6 +47,9 @@ type Input struct {
 	EndDate         *date.Date
 	Status          string
 	ClientUpdatedAt time.Time
+	// OverrideReason, when non-empty, allows a write that would
+	// otherwise be blocked by guardrail errors.
+	OverrideReason string
 }
 
 // List returns training blocks ordered by updated_at, then id. With
@@ -84,17 +93,26 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (models.TrainingBlock, 
 // is accepted but superseded, so the stored row comes back unchanged
 // (replaying a request is a no-op). Against a tombstone, a strictly
 // newer write restores the row. The boolean reports creation.
-func (s *Service) Upsert(ctx context.Context, in Input) (models.TrainingBlock, bool, error) {
+// Guardrails run inside the transaction on applied writes only (a
+// superseded write changes nothing and is never blocked); the
+// returned violations are the warnings the committed plan carries.
+func (s *Service) Upsert(ctx context.Context, in Input) (models.TrainingBlock, bool, []guardrails.Violation, error) {
 	in.ClientUpdatedAt = normalizeTime(ctx, in.ClientUpdatedAt)
 
 	var (
-		row     models.TrainingBlock
-		created bool
+		row      models.TrainingBlock
+		created  bool
+		warnings []guardrails.Violation
 	)
 
 	for attempt := 0; ; attempt++ {
 		created = false
+		warnings = nil
 		err := db.Transaction(ctx, func(ctx context.Context) error {
+			if err := lockAllWorkouts(ctx); err != nil {
+				return err
+			}
+
 			existing, err := lockBlock(ctx, in.ID)
 			if err != nil {
 				if !db.IsNotFound(err) {
@@ -121,7 +139,9 @@ func (s *Service) Upsert(ctx context.Context, in Input) (models.TrainingBlock, b
 
 				created = true
 
-				return nil
+				warnings, err = s.checkBlock(ctx, in)
+
+				return err
 			}
 
 			if !in.ClientUpdatedAt.After(existing.ClientUpdatedAt) {
@@ -144,16 +164,18 @@ func (s *Service) Upsert(ctx context.Context, in Input) (models.TrainingBlock, b
 
 			row = existing
 
-			return nil
+			warnings, err = s.checkBlock(ctx, in)
+
+			return err
 		})
 		if errors.Is(err, errConcurrentInsert) {
 			continue
 		}
 		if err != nil {
-			return models.TrainingBlock{}, false, err
+			return models.TrainingBlock{}, false, nil, err
 		}
 
-		return row, created, nil
+		return row, created, warnings, nil
 	}
 }
 
@@ -204,6 +226,78 @@ func (s *Service) SoftDelete(ctx context.Context, id uuid.UUID, clientUpdatedAt 
 	}
 
 	return row, nil
+}
+
+// checkBlock runs the shared guardrails service over the block's
+// stored workouts (with the proposed block identity and dates)
+// against all live workouts as history. It must run inside the
+// write transaction, after the block row is saved, with every
+// workout row locked. A new or empty block has no workouts yet
+// and always passes. Error-severity violations block the write
+// (rolling the transaction back) unless the input carries an
+// override reason; warnings are returned for the handler.
+func (s *Service) checkBlock(ctx context.Context, in Input) ([]guardrails.Violation, error) {
+	history, err := guardrails.LoadWorkouts(ctx, uuid.UUID{})
+	if err != nil {
+		return nil, err
+	}
+
+	planWorkouts := make([]guardrails.Workout, 0)
+	for _, w := range history {
+		if w.BlockID != nil && *w.BlockID == in.ID {
+			planWorkouts = append(planWorkouts, w)
+		}
+	}
+
+	plan := guardrails.Plan{
+		Block:    &guardrails.Block{ID: in.ID, StartDate: in.StartDate, EndDate: in.EndDate},
+		Workouts: planWorkouts,
+	}
+	opts := s.guardrails
+	opts.OverrideReason = in.OverrideReason
+	result := guardrails.Check(plan, history, opts)
+	if errs := guardrails.Errors(result); len(errs) > 0 {
+		return nil, &guardrails.Error{Violations: errs}
+	}
+
+	return result, nil
+}
+
+// lockAllWorkouts locks every workout row (tombstones included) in
+// ID order inside the caller's transaction, serializing block
+// writes against workout writes for the guardrail check (the
+// workout service locks in the same order).
+func lockAllWorkouts(ctx context.Context) error {
+	if err := guardrails.AcquirePlanLock(ctx); err != nil {
+		return err
+	}
+
+	rows, err := models.QueryWithTrashed[models.Workout]().Get(ctx)
+	if err != nil {
+		return err
+	}
+
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	slices.SortFunc(ids, func(a, b uuid.UUID) int {
+		return strings.Compare(a.String(), b.String())
+	})
+	for _, id := range ids {
+		if _, err := model.Query[models.Workout]().
+			WhereEq("id", id).
+			LockForUpdate().
+			First(ctx); err != nil {
+			if db.IsNotFound(err) {
+				continue
+			}
+
+			return err
+		}
+	}
+
+	return nil
 }
 
 // errConcurrentInsert marks a lost insert race in Upsert: another

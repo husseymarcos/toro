@@ -23,6 +23,7 @@ import (
 	"uuid"
 
 	"app/models"
+	"app/services/guardrails"
 )
 
 // ErrNotFound means no row exists with the given id.
@@ -40,12 +41,15 @@ func (e *ValidationError) Error() string {
 	return "workouts: validation failed"
 }
 
-// Service persists workouts and their children. It is stateless.
-type Service struct{}
+// Service persists workouts and their children. It carries the
+// guardrails options every plan write is checked against.
+type Service struct {
+	guardrails guardrails.Options
+}
 
 // New builds the workout service.
-func New() *Service {
-	return &Service{}
+func New(opts guardrails.Options) *Service {
+	return &Service{guardrails: opts}
 }
 
 // SetInput is one workout set as written by a sync upsert.
@@ -75,6 +79,9 @@ type ExerciseInput struct {
 	RestSec         *int64
 	ClientUpdatedAt time.Time
 	Sets            []SetInput
+	// OverrideReason suppresses guardrail errors for standalone
+	// writes; nested aggregate writes use WorkoutInput's instead.
+	OverrideReason string
 }
 
 // StepInput is one endurance step as written by a sync upsert.
@@ -89,6 +96,9 @@ type StepInput struct {
 	PaceMaxSecKm    *int64
 	HRZone          *string
 	ClientUpdatedAt time.Time
+	// OverrideReason suppresses guardrail errors for standalone
+	// writes; nested aggregate writes use WorkoutInput's instead.
+	OverrideReason string
 }
 
 // LegInput is one brick leg as written by a sync upsert.
@@ -139,6 +149,9 @@ type WorkoutInput struct {
 	Steps           []StepInput
 	Legs            []LegInput
 	LegsPresent     bool
+	// OverrideReason, when non-empty, allows a write that would
+	// otherwise be blocked by guardrail errors.
+	OverrideReason string
 }
 
 // ListFilters narrows a List call. UpdatedSince turns the call into
