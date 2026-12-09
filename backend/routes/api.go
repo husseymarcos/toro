@@ -59,6 +59,12 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Get("/exercises/{id}", exercises.Show).Where("id", routing.UUID)
 		route.Delete("/exercises/{id}", exercises.Destroy).Where("id", routing.UUID)
 
+		// Canonical name in openapi.yaml. The issue #31 brief
+		// spells the derived read /progression; both paths
+		// serve the same handler, like the feedback alias above.
+		route.Get("/exercises/{id}/progression-suggestion", exercises.Progression).Where("id", routing.UUID)
+		route.Get("/exercises/{id}/progression", exercises.Progression).Where("id", routing.UUID)
+
 		route.Get("/gym-profiles", gymprofiles.List)
 		route.Put("/gym-profiles/{id}", gymprofiles.Upsert).Where("id", routing.UUID)
 		route.Get("/gym-profiles/{id}", gymprofiles.Show).Where("id", routing.UUID)
