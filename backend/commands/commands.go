@@ -4,4 +4,8 @@ import laravel "go.laravel.com"
 
 var All = []laravel.Command{
 	&Inspire{},
+	&CreateUser{},
+	&CreateToken{},
+	&ListTokens{},
+	&RevokeToken{},
 }

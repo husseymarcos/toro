@@ -10,6 +10,9 @@ import (
 
 func TestTheAPIReportsLaravelsVersion(t *testing.T) {
 	client := tests.New(t)
+	user := createUser(t, client)
+	token := createToken(t, client, user.ID, "iphone")
 
-	client.GetJSON("/api/version").AssertOK().AssertJSON(map[string]string{"laravel": laravel.Version})
+	client.WithToken(token).GetJSON("/api/version").
+		AssertOK().AssertJSON(map[string]string{"laravel": laravel.Version})
 }
