@@ -67,6 +67,14 @@ func float64Value(v *float64) float64 {
 	return *v
 }
 
+func stringValue(v *string) string {
+	if v == nil {
+		return ""
+	}
+
+	return *v
+}
+
 func setInput(f setForm, fieldPrefix string, fields map[string][]string) workoutsvc.SetInput {
 	return workoutsvc.SetInput{
 		ID:                parseUUID(f.ID, fieldPrefix+"id", fields),
@@ -102,6 +110,7 @@ func exerciseInput(f exerciseForm, fieldPrefix string, fields map[string][]strin
 		RestSec:         f.RestSec,
 		ClientUpdatedAt: f.ClientUpdatedAt,
 		Sets:            sets,
+		OverrideReason:  stringValue(f.OverrideReason),
 	}
 }
 
@@ -117,6 +126,7 @@ func stepInput(f stepForm, fieldPrefix string, fields map[string][]string) worko
 		PaceMaxSecKm:    f.PaceMaxSecKm,
 		HRZone:          f.HRZone,
 		ClientUpdatedAt: f.ClientUpdatedAt,
+		OverrideReason:  stringValue(f.OverrideReason),
 	}
 }
 
@@ -184,6 +194,7 @@ func workoutInput(f workoutForm) (workoutsvc.WorkoutInput, map[string][]string) 
 		Steps:           steps,
 		Legs:            legs,
 		LegsPresent:     f.BrickLegs != nil,
+		OverrideReason:  stringValue(f.OverrideReason),
 	}
 
 	return in, fields

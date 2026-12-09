@@ -14,6 +14,7 @@ import (
 	"uuid"
 
 	"app/models"
+	"app/services/guardrails"
 )
 
 // UpsertWorkout creates the workout aggregate or reconciles it
@@ -33,20 +34,43 @@ import (
 // without the parent winning, the parent's server updated_at still
 // advances, so delta pulls never miss child edits. Replaying the
 // same request changes nothing. The boolean reports creation.
-func (s *Service) UpsertWorkout(ctx context.Context, in WorkoutInput) (models.Workout, bool, error) {
+// Guardrails run inside the transaction on the reconciled state
+// (see guardrails.go); the returned violations are the warnings
+// the committed plan carries.
+func (s *Service) UpsertWorkout(ctx context.Context, in WorkoutInput) (models.Workout, bool, []guardrails.Violation, error) {
 	normalizeWorkoutInput(ctx, &in)
 
 	if err := s.checkWorkoutRefs(ctx, in); err != nil {
-		return models.Workout{}, false, err
+		return models.Workout{}, false, nil, err
 	}
 
-	var created bool
+	var (
+		created  bool
+		warnings []guardrails.Violation
+	)
 
 	for attempt := 0; ; attempt++ {
 		created = false
+		warnings = nil
 		err := db.Transaction(ctx, func(ctx context.Context) error {
-			var err error
-			created, err = s.reconcileWorkout(ctx, in)
+			if err := lockAllWorkouts(ctx); err != nil {
+				return err
+			}
+
+			preIDs, err := collectAffectedWorkouts(ctx, in)
+			if err != nil {
+				return err
+			}
+			priors, err := priorPhotos(ctx, preIDs)
+			if err != nil {
+				return err
+			}
+
+			var affectedIDs []uuid.UUID
+
+			var applied bool
+
+			created, affectedIDs, applied, err = s.reconcileWorkout(ctx, in)
 			if err != nil {
 				if db.IsUniqueViolation(err) && attempt == 0 {
 					return errConcurrentInsert
@@ -55,7 +79,11 @@ func (s *Service) UpsertWorkout(ctx context.Context, in WorkoutInput) (models.Wo
 				return err
 			}
 
-			return nil
+			if applied {
+				warnings, err = s.checkWorkouts(ctx, affectedIDs, priors, in.OverrideReason)
+			}
+
+			return err
 		})
 		if errors.Is(err, errConcurrentInsert) {
 			continue
@@ -64,7 +92,7 @@ func (s *Service) UpsertWorkout(ctx context.Context, in WorkoutInput) (models.Wo
 			continue
 		}
 		if err != nil {
-			return models.Workout{}, false, err
+			return models.Workout{}, false, nil, err
 		}
 
 		break
@@ -72,10 +100,10 @@ func (s *Service) UpsertWorkout(ctx context.Context, in WorkoutInput) (models.Wo
 
 	row, err := s.Get(ctx, in.ID)
 	if err != nil {
-		return models.Workout{}, false, err
+		return models.Workout{}, false, nil, err
 	}
 
-	return row, created, nil
+	return row, created, warnings, nil
 }
 
 // checkWorkoutRefs verifies the aggregate's foreign references name
@@ -186,8 +214,8 @@ func collectAffectedWorkouts(ctx context.Context, in WorkoutInput) ([]uuid.UUID,
 }
 
 // reconcileWorkout applies one aggregate write inside the caller's
-// transaction and reports whether the workout row was created.
-func (s *Service) reconcileWorkout(ctx context.Context, in WorkoutInput) (bool, error) {
+// transaction and reports whether the workout row was created, the workouts that own applied children before or after the write (destination included), and whether anything applied.
+func (s *Service) reconcileWorkout(ctx context.Context, in WorkoutInput) (bool, []uuid.UUID, bool, error) {
 	now := normalizeTime(ctx, date.Now(ctx))
 
 	// Lock every affected workout (destination plus each named
@@ -195,17 +223,17 @@ func (s *Service) reconcileWorkout(ctx context.Context, in WorkoutInput) (bool, 
 	// row is locked, so concurrent writes cannot deadlock.
 	affectedPre, err := collectAffectedWorkouts(ctx, in)
 	if err != nil {
-		return false, err
+		return false, nil, false, err
 	}
 	locked, err := lockWorkouts(ctx, affectedPre...)
 	if err != nil {
-		return false, err
+		return false, nil, false, err
 	}
 
 	parent, parentErr := lockWorkout(ctx, in.ID)
 	parentExists := parentErr == nil
 	if parentErr != nil && !db.IsNotFound(parentErr) {
-		return false, parentErr
+		return false, nil, false, parentErr
 	}
 
 	created := false
@@ -240,7 +268,7 @@ func (s *Service) reconcileWorkout(ctx context.Context, in WorkoutInput) (bool, 
 			ClientUpdatedAt: in.ClientUpdatedAt,
 		}
 		if err := model.Create(ctx, &parent); err != nil {
-			return false, err
+			return false, nil, false, err
 		}
 		created = true
 		parentWon = true
@@ -270,14 +298,14 @@ func (s *Service) reconcileWorkout(ctx context.Context, in WorkoutInput) (bool, 
 		parent.ClientUpdatedAt = in.ClientUpdatedAt
 		parent.DeletedAt = nil
 		if err := model.Save(ctx, &parent); err != nil {
-			return false, err
+			return false, nil, false, err
 		}
 		parentWon = true
 	}
 
-	_, affected, err := s.reconcileChildren(ctx, in, parent.Discipline, now, locked)
+	changed, affected, err := s.reconcileChildren(ctx, in, parent.Discipline, now, locked)
 	if err != nil {
-		return false, err
+		return false, nil, false, err
 	}
 
 	// The destination bumps only when a change actually landed
@@ -285,7 +313,7 @@ func (s *Service) reconcileWorkout(ctx context.Context, in WorkoutInput) (bool, 
 	// stayed home changes nothing here).
 	if affected[in.ID] && parentExists && !parentWon {
 		if err := bumpWorkout(ctx, in.ID); err != nil {
-			return false, err
+			return false, nil, false, err
 		}
 	}
 	// Every workout that owned an applied child before or
@@ -298,11 +326,16 @@ func (s *Service) reconcileWorkout(ctx context.Context, in WorkoutInput) (bool, 
 			continue
 		}
 		if err := bumpWorkout(ctx, ownerID); err != nil {
-			return false, err
+			return false, nil, false, err
 		}
 	}
 
-	return created, nil
+	owners := sortedIDs(affected)
+	if !affected[in.ID] {
+		owners = append(owners, in.ID)
+	}
+
+	return created, owners, created || parentWon || changed, nil
 }
 
 func sortedIDs(set map[uuid.UUID]bool) []uuid.UUID {

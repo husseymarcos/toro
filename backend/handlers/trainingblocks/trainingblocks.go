@@ -18,6 +18,7 @@ import (
 
 	"app/models"
 	"app/services"
+	"app/services/guardrails"
 	"app/services/trainingblocks"
 )
 
@@ -112,7 +113,12 @@ func Upsert(r *web.Request) *web.Response {
 		return dateResp
 	}
 
-	row, created, err := services.From(r).TrainingBlocks.Upsert(r, trainingblocks.Input{
+	overrideReason := ""
+	if form.OverrideReason != nil {
+		overrideReason = *form.OverrideReason
+	}
+
+	row, created, warnings, err := services.From(r).TrainingBlocks.Upsert(r, trainingblocks.Input{
 		ID:              bodyID,
 		Name:            form.Name,
 		Goal:            form.Goal,
@@ -121,16 +127,27 @@ func Upsert(r *web.Request) *web.Response {
 		EndDate:         endDate,
 		Status:          form.Status,
 		ClientUpdatedAt: form.ClientUpdatedAt,
+		OverrideReason:  overrideReason,
 	})
 	if err != nil {
 		return fail(err)
 	}
 
+	response := blockResponse{TrainingBlock: row, GuardrailWarnings: warnings}
+
 	if created {
-		return web.Created(row)
+		return web.Created(response)
 	}
 
-	return web.JSON(row)
+	return web.JSON(response)
+}
+
+// blockResponse is the upsert response: the block row plus any
+// advisory guardrail warnings from the write (omitted when empty).
+type blockResponse struct {
+	models.TrainingBlock
+
+	GuardrailWarnings []guardrails.Violation `json:"guardrail_warnings,omitempty"`
 }
 
 // Destroy soft-deletes a training block, last-write-wins on the
@@ -164,6 +181,7 @@ type upsertForm struct {
 	EndDate         *string   `json:"end_date"`
 	Status          string    `json:"status"`
 	ClientUpdatedAt time.Time `json:"client_updated_at"`
+	OverrideReason  *string   `json:"override_reason"`
 }
 
 func (f *upsertForm) Rules() validation.Rules {
@@ -180,6 +198,7 @@ func (f *upsertForm) Rules() validation.Rules {
 var allowedUpsertKeys = map[string]bool{
 	"id": true, "name": true, "goal": true, "discipline_focus": true,
 	"start_date": true, "end_date": true, "status": true, "client_updated_at": true,
+	"override_reason": true,
 }
 
 // unknownFields reports JSON body keys outside the upsert contract

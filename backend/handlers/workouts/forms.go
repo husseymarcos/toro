@@ -114,6 +114,7 @@ type workoutForm struct {
 	EnduranceSteps   *[]stepForm     `json:"endurance_steps"`
 	BrickLegs        *[]legForm      `json:"brick_legs"`
 	ClientUpdatedAt  time.Time       `json:"client_updated_at"`
+	OverrideReason   *string         `json:"override_reason"`
 }
 
 func (f *workoutForm) Rules() validation.Rules {
@@ -152,6 +153,7 @@ type exerciseForm struct {
 	RestSec         *int64     `json:"rest_sec"`
 	WorkoutSets     *[]setForm `json:"workout_sets"`
 	ClientUpdatedAt time.Time  `json:"client_updated_at"`
+	OverrideReason  *string    `json:"override_reason"`
 }
 
 func (f *exerciseForm) Rules() validation.Rules {
@@ -205,6 +207,7 @@ type stepForm struct {
 	PaceMaxSecKm    *int64    `json:"pace_max_sec_km"`
 	HRZone          *string   `json:"hr_zone"`
 	ClientUpdatedAt time.Time `json:"client_updated_at"`
+	OverrideReason  *string   `json:"override_reason"`
 }
 
 func (f *stepForm) Rules() validation.Rules {
@@ -371,6 +374,7 @@ var (
 		"bike_avg_power_w", "bike_normalized_power_w", "bike_avg_cadence_rpm",
 		"bike_environment", "bike_tss",
 		"workout_exercises", "endurance_steps", "brick_legs", "client_updated_at",
+		"override_reason",
 	}
 	exerciseKeys = []string{
 		"id", "workout_id", "exercise_id", "order_index", "superset_group",
@@ -390,6 +394,11 @@ var (
 		"id", "workout_id", "leg_index", "discipline", "transition_time_sec",
 		"client_updated_at",
 	}
+	// Standalone child payloads carry the guardrail override at
+	// their top level; nested copies inside a workout aggregate do
+	// not (the aggregate's own override_reason governs the write).
+	exerciseStandaloneKeys = append(append([]string{}, exerciseKeys...), "override_reason")
+	stepStandaloneKeys     = append(append([]string{}, stepKeys...), "override_reason")
 )
 
 func allowedSet(keys []string) map[string]bool {
@@ -475,7 +484,7 @@ func unknownExerciseFields(r *web.Request) map[string][]string {
 	}
 
 	fields := map[string][]string{}
-	checkKeys(raw, allowedSet(exerciseKeys), "", fields)
+	checkKeys(raw, allowedSet(exerciseStandaloneKeys), "", fields)
 	if sets, ok := asList(raw["workout_sets"]); ok {
 		for j, setItem := range sets {
 			if setObj, isObj := asObject(setItem); isObj {

@@ -6,15 +6,17 @@ import (
 
 	"go.laravel.com/web"
 
+	"app/services/guardrails"
 	"app/services/trainingblocks"
 )
 
 // Contract error responses follow openapi.yaml: every API error is
 // {"error":{"code":...,"message":...,"fields":{...}?}}.
 type errorBody struct {
-	Code    string              `json:"code"`
-	Message string              `json:"message"`
-	Fields  map[string][]string `json:"fields,omitempty"`
+	Code       string                 `json:"code"`
+	Message    string                 `json:"message"`
+	Fields     map[string][]string    `json:"fields,omitempty"`
+	Violations []guardrails.Violation `json:"violations,omitempty"`
 }
 
 type errorEnvelope struct {
@@ -27,6 +29,17 @@ func contractError(status int, code, message string, fields map[string][]string)
 		Message: message,
 		Fields:  fields,
 	}}).WithStatus(status)
+}
+
+// guardrailViolation renders a blocked block write: 422 with the
+// error-severity violations that must be fixed or overridden with
+// an explicit override_reason on the request.
+func guardrailViolation(violations []guardrails.Violation) *web.Response {
+	return web.JSON(errorEnvelope{Error: errorBody{
+		Code:       "guardrail_violation",
+		Message:    "The plan violates coaching guardrails.",
+		Violations: violations,
+	}}).WithStatus(http.StatusUnprocessableEntity)
 }
 
 func validationFailed(fields map[string][]string) *web.Response {
@@ -44,6 +57,11 @@ func fail(err error) *web.Response {
 		}
 
 		return validationFailed(fields)
+	}
+
+	var guardrailErr *guardrails.Error
+	if errors.As(err, &guardrailErr) {
+		return guardrailViolation(guardrailErr.Violations)
 	}
 
 	if errors.Is(err, trainingblocks.ErrNotFound) {

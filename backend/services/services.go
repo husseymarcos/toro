@@ -2,12 +2,14 @@ package services
 
 import (
 	"context"
+	"strconv"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 
 	"app/services/exercises"
 	"app/services/feedback"
+	"app/services/guardrails"
 	"app/services/gymprofiles"
 	"app/services/progression"
 	"app/services/shoes"
@@ -34,6 +36,17 @@ func New(env *config.Env, app *laravel.App) Services {
 		github = feedback.NewHTTPGitHubClient(token, env.String("GITHUB_REPO", "husseymarcos/toro"), nil)
 	}
 
+	// Coaching guardrails configuration: the weekly ramp cap
+	// (percent, configurable up to the 15% hard ceiling enforced
+	// in the guardrails service) and the hard-run threshold pace
+	// (sec/km). See .env.example.
+	guardOpts := guardrails.Options{
+		MaxRampPercent: env.Value[float64]("GUARDRAILS_MAX_RAMP_PERCENT", guardrails.DefaultMaxRampPercent, func(s string) (float64, error) {
+			return strconv.ParseFloat(s, 64)
+		}),
+		ThresholdPaceSecKm: int64(env.Int("GUARDRAILS_THRESHOLD_PACE_SEC_KM", guardrails.DefaultThresholdPaceSecKm)),
+	}
+
 	return Services{
 		Exercises:   exercises.New(),
 		GymProfiles: gymprofiles.New(),
@@ -47,8 +60,8 @@ func New(env *config.Env, app *laravel.App) Services {
 		// malformed values fall back to the defaults.
 		Progression: progression.New(progression.ParseIncrements(
 			env.String("PROGRESSION_INCREMENTS", ""))),
-		TrainingBlocks: trainingblocks.New(),
-		Workouts:       workouts.New(),
+		TrainingBlocks: trainingblocks.New(guardOpts),
+		Workouts:       workouts.New(guardOpts),
 	}
 }
 

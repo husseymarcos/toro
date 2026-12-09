@@ -11,6 +11,7 @@ import (
 	"uuid"
 
 	"app/models"
+	"app/services/guardrails"
 )
 
 // The standalone child endpoints apply the same per-row
@@ -59,7 +60,7 @@ func (s *Service) ListExercises(ctx context.Context, updatedSince *time.Time) ([
 // UpsertExercise creates the exercise slot or replaces it in full,
 // reconciling its embedded sets per row exactly as the nested
 // workout upsert does. The boolean reports creation.
-func (s *Service) UpsertExercise(ctx context.Context, in ExerciseInput) (models.WorkoutExercise, bool, error) {
+func (s *Service) UpsertExercise(ctx context.Context, in ExerciseInput) (models.WorkoutExercise, bool, []guardrails.Violation, error) {
 	in.ClientUpdatedAt = normalizeTime(ctx, in.ClientUpdatedAt)
 	for i := range in.Sets {
 		in.Sets[i].ClientUpdatedAt = normalizeTime(ctx, in.Sets[i].ClientUpdatedAt)
@@ -68,27 +69,56 @@ func (s *Service) UpsertExercise(ctx context.Context, in ExerciseInput) (models.
 	fields := map[string][]string{}
 	if err := requireExists[models.Workout](ctx, in.WorkoutID); err != nil {
 		if !db.IsNotFound(err) {
-			return models.WorkoutExercise{}, false, err
+			return models.WorkoutExercise{}, false, nil, err
 		}
 		fields["workout_id"] = []string{"The selected workout id is invalid."}
 	}
 	if err := requireExists[models.Exercise](ctx, in.ExerciseID); err != nil {
 		if !db.IsNotFound(err) {
-			return models.WorkoutExercise{}, false, err
+			return models.WorkoutExercise{}, false, nil, err
 		}
 		fields["exercise_id"] = []string{"The selected exercise id is invalid."}
 	}
 	if len(fields) > 0 {
-		return models.WorkoutExercise{}, false, &ValidationError{Fields: fields}
+		return models.WorkoutExercise{}, false, nil, &ValidationError{Fields: fields}
 	}
 
-	var created bool
+	var (
+		created  bool
+		warnings []guardrails.Violation
+	)
 
 	for attempt := 0; ; attempt++ {
 		created = false
+		warnings = nil
 		err := db.Transaction(ctx, func(ctx context.Context) error {
-			var err error
-			created, err = s.reconcileExercise(ctx, in)
+			if err := lockAllWorkouts(ctx); err != nil {
+				return err
+			}
+
+			owners := []uuid.UUID{in.WorkoutID}
+			if prev, err := models.FindWithTrashed[models.WorkoutExercise](ctx, in.ID); err == nil && prev.WorkoutID != in.WorkoutID {
+				owners = append(owners, prev.WorkoutID)
+			}
+			for _, set := range in.Sets {
+				prevSet, err := models.FindWithTrashed[models.WorkoutSet](ctx, set.ID)
+				if err != nil {
+					continue
+				}
+				if wid, found, err := workoutOfExercise(ctx, prevSet.WorkoutExerciseID); err == nil && found {
+					owners = append(owners, wid)
+				}
+			}
+			priors, err := priorPhotos(ctx, owners)
+			if err != nil {
+				return err
+			}
+
+			var affectedIDs []uuid.UUID
+
+			var applied bool
+
+			created, affectedIDs, applied, err = s.reconcileExercise(ctx, in)
 			if err != nil {
 				if db.IsUniqueViolation(err) && attempt == 0 {
 					return errConcurrentInsert
@@ -97,7 +127,16 @@ func (s *Service) UpsertExercise(ctx context.Context, in ExerciseInput) (models.
 				return err
 			}
 
-			return nil
+			if applied {
+				// Check only owners reconciliation actually
+				// affected; the pre-write owner list is for
+				// prior photos only. Including it would let a
+				// stale, rejected child move block this write
+				// on an unrelated workout's stored violation.
+				warnings, err = s.checkWorkouts(ctx, affectedIDs, priors, in.OverrideReason)
+			}
+
+			return err
 		})
 		if errors.Is(err, errConcurrentInsert) {
 			continue
@@ -106,7 +145,7 @@ func (s *Service) UpsertExercise(ctx context.Context, in ExerciseInput) (models.
 			continue
 		}
 		if err != nil {
-			return models.WorkoutExercise{}, false, err
+			return models.WorkoutExercise{}, false, nil, err
 		}
 
 		break
@@ -114,16 +153,16 @@ func (s *Service) UpsertExercise(ctx context.Context, in ExerciseInput) (models.
 
 	row, err := s.GetExercise(ctx, in.ID)
 	if err != nil {
-		return models.WorkoutExercise{}, false, err
+		return models.WorkoutExercise{}, false, nil, err
 	}
 
-	return row, created, nil
+	return row, created, warnings, nil
 }
 
 // reconcileExercise applies one standalone exercise write inside
 // the caller's transaction, bumps the owning workout(s), and
 // reports whether the exercise row was created.
-func (s *Service) reconcileExercise(ctx context.Context, in ExerciseInput) (bool, error) {
+func (s *Service) reconcileExercise(ctx context.Context, in ExerciseInput) (bool, []uuid.UUID, bool, error) {
 	now := normalizeTime(ctx, date.Now(ctx))
 
 	// Parent-first locking, matching the aggregate upsert: lock
@@ -140,31 +179,31 @@ func (s *Service) reconcileExercise(ctx context.Context, in ExerciseInput) (bool
 				continue
 			}
 
-			return false, err
+			return false, nil, false, err
 		}
 		if wid, found, err := workoutOfExercise(ctx, prevSet.WorkoutExerciseID); err != nil {
-			return false, err
+			return false, nil, false, err
 		} else if found {
 			parents = append(parents, wid)
 		}
 	}
 	locked, err := lockWorkouts(ctx, parents...)
 	if err != nil {
-		return false, err
+		return false, nil, false, err
 	}
 
 	stored, storedErr := lockExercise(ctx, in.ID)
 	exists := storedErr == nil
 	if storedErr != nil && !db.IsNotFound(storedErr) {
-		return false, storedErr
+		return false, nil, false, storedErr
 	}
 	if exists && !locked[stored.WorkoutID] {
-		return false, errOwnershipChanged
+		return false, nil, false, errOwnershipChanged
 	}
 
 	exRow, applied, err := applyExercise(ctx, in, stored, exists)
 	if err != nil {
-		return false, err
+		return false, nil, false, err
 	}
 	changed := applied
 	affected := map[uuid.UUID]bool{}
@@ -178,7 +217,7 @@ func (s *Service) reconcileExercise(ctx context.Context, in ExerciseInput) (bool
 	storedSets, err := model.Query[models.WorkoutSet]().
 		WhereEq("workout_exercise_id", in.ID).LockForUpdate().Get(ctx)
 	if err != nil {
-		return false, err
+		return false, nil, false, err
 	}
 	setsByID := map[uuid.UUID]models.WorkoutSet{}
 	for _, row := range storedSets {
@@ -192,7 +231,7 @@ func (s *Service) reconcileExercise(ctx context.Context, in ExerciseInput) (bool
 		named, err := model.Query[models.WorkoutSet]().
 			WhereIn("id", payloadSetIDs).LockForUpdate().Get(ctx)
 		if err != nil {
-			return false, err
+			return false, nil, false, err
 		}
 		for _, row := range named {
 			setsByID[row.ID] = row
@@ -212,15 +251,15 @@ func (s *Service) reconcileExercise(ctx context.Context, in ExerciseInput) (bool
 		} else {
 			wid, found, err := workoutOfExercise(ctx, sStored.WorkoutExerciseID)
 			if err != nil {
-				return false, err
+				return false, nil, false, err
 			}
 			if !found {
-				return false, errOwnershipChanged
+				return false, nil, false, errOwnershipChanged
 			}
 			owner = wid
 		}
 		if !locked[owner] {
-			return false, errOwnershipChanged
+			return false, nil, false, errOwnershipChanged
 		}
 	}
 
@@ -242,14 +281,14 @@ func (s *Service) reconcileExercise(ctx context.Context, in ExerciseInput) (bool
 		sStored, sExists := setsByID[setIn.ID]
 		sRow, sApplied, err := applySet(ctx, setIn, in.ID, sStored, sExists)
 		if err != nil {
-			return false, err
+			return false, nil, false, err
 		}
 		setsByID[setIn.ID] = sRow
 		changed = changed || sApplied
 		if sApplied {
 			if sExists {
 				if before, found, err := setOwnerBefore(sStored); err != nil {
-					return false, err
+					return false, nil, false, err
 				} else if found {
 					affected[before] = true
 				}
@@ -263,7 +302,7 @@ func (s *Service) reconcileExercise(ctx context.Context, in ExerciseInput) (bool
 		}
 		if in.ClientUpdatedAt.After(sStored.ClientUpdatedAt) {
 			if err := tombstoneSetRow(ctx, &sStored, in.ClientUpdatedAt, now); err != nil {
-				return false, err
+				return false, nil, false, err
 			}
 			changed = true
 			affected[exRow.WorkoutID] = true
@@ -276,12 +315,12 @@ func (s *Service) reconcileExercise(ctx context.Context, in ExerciseInput) (bool
 	if changed {
 		for _, ownerID := range sortedIDs(affected) {
 			if err := bumpWorkout(ctx, ownerID); err != nil {
-				return false, err
+				return false, nil, false, err
 			}
 		}
 	}
 
-	return !exists && applied, nil
+	return !exists && applied, sortedIDs(affected), changed, nil
 }
 
 // DeleteExercise soft-deletes the exercise slot, last-write-wins.
@@ -596,28 +635,36 @@ func (s *Service) ListSteps(ctx context.Context, updatedSince *time.Time) ([]mod
 
 // UpsertStep creates the step or replaces it in full, advancing
 // the owning workout's updated_at when the row changes. The
-// boolean reports creation.
-func (s *Service) UpsertStep(ctx context.Context, in StepInput) (models.EnduranceStep, bool, error) {
+// boolean reports creation. Guardrails run inside the transaction
+// on the applied state (see guardrails.go); the returned
+// violations are the warnings the committed plan carries.
+func (s *Service) UpsertStep(ctx context.Context, in StepInput) (models.EnduranceStep, bool, []guardrails.Violation, error) {
 	in.ClientUpdatedAt = normalizeTime(ctx, in.ClientUpdatedAt)
 
 	if err := requireExists[models.Workout](ctx, in.WorkoutID); err != nil {
 		if !db.IsNotFound(err) {
-			return models.EnduranceStep{}, false, err
+			return models.EnduranceStep{}, false, nil, err
 		}
 
-		return models.EnduranceStep{}, false, &ValidationError{Fields: map[string][]string{
+		return models.EnduranceStep{}, false, nil, &ValidationError{Fields: map[string][]string{
 			"workout_id": {"The selected workout id is invalid."},
 		}}
 	}
 
 	var (
-		row     models.EnduranceStep
-		created bool
+		row      models.EnduranceStep
+		created  bool
+		warnings []guardrails.Violation
 	)
 
 	for attempt := 0; ; attempt++ {
 		created = false
+		warnings = nil
+		row = models.EnduranceStep{}
 		err := db.Transaction(ctx, func(ctx context.Context) error {
+			if err := lockAllWorkouts(ctx); err != nil {
+				return err
+			}
 			// Parent workout(s) first, matching the aggregate
 			// upsert's lock order.
 			parentIDs := []uuid.UUID{in.WorkoutID}
@@ -638,6 +685,18 @@ func (s *Service) UpsertStep(ctx context.Context, in StepInput) (models.Enduranc
 				return errOwnershipChanged
 			}
 
+			var priors []guardrails.Workout
+			if exists {
+				priorIDs := []uuid.UUID{in.WorkoutID}
+				if stored.WorkoutID != in.WorkoutID {
+					priorIDs = append(priorIDs, stored.WorkoutID)
+				}
+				priors, err = priorPhotos(ctx, priorIDs)
+				if err != nil {
+					return err
+				}
+			}
+
 			sRow, applied, err := applyStep(ctx, in, stored, exists)
 			if err != nil {
 				if db.IsUniqueViolation(err) && attempt == 0 {
@@ -655,13 +714,17 @@ func (s *Service) UpsertStep(ctx context.Context, in StepInput) (models.Enduranc
 			if err := bumpWorkout(ctx, in.WorkoutID); err != nil {
 				return err
 			}
+			owners := []uuid.UUID{in.WorkoutID}
 			if exists && stored.WorkoutID != in.WorkoutID {
 				if err := bumpWorkout(ctx, stored.WorkoutID); err != nil {
 					return err
 				}
+				owners = append(owners, stored.WorkoutID)
 			}
 
-			return nil
+			warnings, err = s.checkWorkouts(ctx, owners, priors, in.OverrideReason)
+
+			return err
 		})
 		if errors.Is(err, errConcurrentInsert) {
 			continue
@@ -670,13 +733,13 @@ func (s *Service) UpsertStep(ctx context.Context, in StepInput) (models.Enduranc
 			continue
 		}
 		if err != nil {
-			return models.EnduranceStep{}, false, err
+			return models.EnduranceStep{}, false, nil, err
 		}
 
 		break
 	}
 
-	return row, created, nil
+	return row, created, warnings, nil
 }
 
 // DeleteStep soft-deletes the step, last-write-wins, advancing the

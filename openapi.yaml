@@ -3887,6 +3887,50 @@ components:
           example:
             discipline:
             - The discipline field must be one of lift, run, bike, swim, brick.
+        violations:
+          type: array
+          items:
+            $ref: '#/components/schemas/GuardrailViolation'
+          description: Coaching-guardrail violations that blocked a plan write. Present on 422
+            guardrail_violation responses (error-severity only; warnings never block).
+    GuardrailViolation:
+      type: object
+      description: One coaching-guardrails finding against a proposed plan write (#49). Error-severity
+        violations block the write unless the request carries a non-empty `override_reason`;
+        warnings pass through and are not returned on successful writes.
+      required:
+      - rule
+      - severity
+      - message
+      - workout_ids
+      properties:
+        rule:
+          type: string
+          description: Machine-readable rule identifier.
+          enum:
+          - weekly_running_ramp
+          - lower_body_hard_run
+          - deload_cadence
+          example: weekly_running_ramp
+        severity:
+          type: string
+          description: 'error blocks the write unless overridden; warning never blocks.'
+          enum:
+          - error
+          - warning
+          example: error
+        message:
+          type: string
+          description: Human-readable explanation of the violation.
+          example: Weekly running distance rose 20.0% (10.0 km to 12.0 km), above the 10.0% ramp limit
+            for the week of 2026-01-12.
+        workout_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: Workouts the violation concerns (the violating week's runs for a ramp, the
+            lift and run for a same-day warning, the block's workouts for deload cadence).
     ErrorResponse:
       type: object
       required:
@@ -3999,6 +4043,12 @@ components:
           type: string
           format: date-time
           description: Client-supplied write time (UTC, RFC 3339) used for last-write-wins conflict resolution.
+        guardrail_warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/GuardrailViolation'
+          description: Advisory guardrail warnings produced by the write that returned this response.
+            Present only on upsert responses when warnings exist; omitted on reads.
       example:
         id: 22222222-2222-4222-8222-222222222222
         name: Base Building — Hybrid
@@ -4055,6 +4105,13 @@ components:
         status:
           $ref: '#/components/schemas/TrainingBlockStatus'
           description: Lifecycle state of the block.
+        override_reason:
+          type:
+          - string
+          - 'null'
+          description: Guardrails override. When a non-empty string, error-severity coaching-guardrail
+            violations (weekly ramp, deload cadence) do not block this write. Warnings always pass
+            through. Null when not overriding.
         client_updated_at:
           type: string
           format: date-time
@@ -4243,6 +4300,12 @@ components:
           type: string
           format: date-time
           description: Client-supplied write time (UTC, RFC 3339) used for last-write-wins conflict resolution.
+        guardrail_warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/GuardrailViolation'
+          description: Advisory guardrail warnings produced by the write that returned this response.
+            Present only on upsert responses when warnings exist; omitted on reads.
       example:
         id: 33333333-3333-4333-8333-333333333333
         block_id: 22222222-2222-4222-8222-222222222222
@@ -4547,6 +4610,13 @@ components:
           description: 'Ordered legs of a brick workout (bike, then run). Optional on input: omit the array to
             leave stored legs untouched (pre-triathlon clients), or send it (possibly empty) to reconcile the
             legs exactly like endurance_steps. Always present in responses.'
+        override_reason:
+          type:
+          - string
+          - 'null'
+          description: Guardrails override. When a non-empty string, error-severity coaching-guardrail
+            violations (weekly ramp, deload cadence) do not block this write. Warnings always pass
+            through. Null when not overriding.
         client_updated_at:
           type: string
           format: date-time
@@ -4866,6 +4936,12 @@ components:
           type: string
           format: date-time
           description: Client-supplied write time (UTC, RFC 3339) used for last-write-wins conflict resolution.
+        guardrail_warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/GuardrailViolation'
+          description: Advisory guardrail warnings produced by the write that returned this response.
+            Present only on upsert responses when warnings exist; omitted on reads.
       example:
         id: a1111111-1111-4111-8111-111111111111
         workout_id: 33333333-3333-4333-8333-333333333333
@@ -5000,6 +5076,13 @@ components:
           items:
             $ref: '#/components/schemas/WorkoutSetUpsertRequest'
           description: Sets performed for this exercise, in set_index order. Always present in responses.
+        override_reason:
+          type:
+          - string
+          - 'null'
+          description: Guardrails override (standalone write only). When a non-empty string, error-severity
+            coaching-guardrail violations do not block this write. Warnings always pass through. Null
+            when not overriding.
         client_updated_at:
           type: string
           format: date-time
@@ -5221,6 +5304,12 @@ components:
           type: string
           format: date-time
           description: Client-supplied write time (UTC, RFC 3339) used for last-write-wins conflict resolution.
+        guardrail_warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/GuardrailViolation'
+          description: Advisory guardrail warnings produced by the write that returned this response.
+            Present only on upsert responses when warnings exist; omitted on reads.
       example:
         id: c2222222-2222-4222-8222-222222222222
         workout_id: 55555555-5555-4555-8555-555555555555
@@ -5288,6 +5377,13 @@ components:
           - string
           - 'null'
           description: Target heart-rate zone label, e.g. "Z2"; null when not prescribed.
+        override_reason:
+          type:
+          - string
+          - 'null'
+          description: Guardrails override (standalone write only). When a non-empty string, error-severity
+            coaching-guardrail violations do not block this write. Warnings always pass through. Null
+            when not overriding.
         client_updated_at:
           type: string
           format: date-time
