@@ -35,9 +35,10 @@ func MCP(route *routing.Router, _ *config.Config) {
 	route.Middleware(apitokens.Middleware()).Handle("/mcp", handler)
 }
 
-// newServer builds the MCP server named "toro" with every tool registered.
-// The #50 write tools will join the read tools here through
-// addTool, each with typed input/output structs.
+// newServer builds the MCP server named "toro" with every tool registered:
+// ping, the read tools (#48), the feedback tools (#52), and the
+// coach write tools (#50), each through addTool with typed
+// input/output structs.
 func newServer() *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{
 		Name:    "toro",
@@ -52,6 +53,9 @@ func newServer() *mcp.Server {
 	addTool(server, "get_readiness_log", "Live daily readiness check-ins over the trailing window (days, default 7, max 365, ending today), oldest date first: bodyweight in kg, sleep in hours, soreness and energy each on a 1-5 scale.", getReadinessLog)
 	addTool(server, "list_feedback", "Lists in-app feedback items (soft-deleted items excluded), optionally filtered by status and/or category. Each item includes its capture context and screenshot reference (screenshot_url holds the stored path or URL).", listFeedback)
 	addTool(server, "update_feedback", "Triages one feedback item: moves its status forward (open -> in_progress -> done, or open -> done), appends a triage note, and optionally links a GitHub issue URL. Invalid transitions and unknown ids return an error.", updateFeedback)
+	addTool(server, "create_training_block", "Creates a multi-week training block with its planned workouts in one all-or-nothing transaction, validated against the coaching guardrails (weekly running ramp at most 10 percent by default, deload week at least every 6 weeks in blocks of 4+ weeks; heavy lower-body lift plus hard run warns only). spec mirrors the REST training-block upsert plus a workouts array mirroring the REST workout upsert (weights in kg, run step target_value in metres, paces in sec/km, client_updated_at optional and defaults to receipt time, block_id on workouts defaults to the block). Guardrail errors reject the whole write unless override_reason is non-empty; the reason is then recorded in each written workout's notes. Warnings return in guardrail_warnings alongside success.", createTrainingBlock)
+	addTool(server, "upsert_planned_workout", "Adds, reschedules, or edits one planned workout through the same services and guardrails as create_training_block. workout mirrors the REST workout upsert shape (client_updated_at optional, defaults to receipt time). For an existing workout, omitted fields keep their stored values (send only id and scheduled_date to reschedule; send an empty array to clear workout_exercises, endurance_steps, or brick_legs; send an empty string to clear a nullable text, date, or UUID field); a new workout requires discipline and title and defaults status to planned. Guardrail errors reject unless override_reason is non-empty, and the reason is recorded in the workout's notes; warnings return in guardrail_warnings alongside success.", upsertPlannedWorkout)
+	addTool(server, "suggest_progression", "Computes next-session load and rep targets for one exercise by exercise_id (UUID) with double progression and RIR adjustment: suggested weight in kg (null for bodyweight work), suggested rep range, target RIR, and a one-sentence rationale. Unknown exercise ids return an error.", suggestProgression)
 
 	return server
 }

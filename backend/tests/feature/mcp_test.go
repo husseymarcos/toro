@@ -138,7 +138,7 @@ func TestMCPClientListsToolsAndCallsPing(t *testing.T) {
 	for _, tool := range tools.Tools {
 		names = append(names, tool.Name)
 	}
-	wantTools := []string{"ping", "list_feedback", "update_feedback", "get_training_summary", "get_plan", "get_workout_detail", "get_exercise_history", "get_readiness_log"}
+	wantTools := []string{"ping", "list_feedback", "update_feedback", "get_training_summary", "get_plan", "get_workout_detail", "get_exercise_history", "get_readiness_log", "create_training_block", "upsert_planned_workout", "suggest_progression"}
 	if len(names) != len(wantTools) {
 		t.Fatalf("tools = %v, want exactly %v", names, wantTools)
 	}
