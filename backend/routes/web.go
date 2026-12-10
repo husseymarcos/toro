@@ -10,11 +10,17 @@ import (
 	"go.laravel.com/web"
 
 	webauth "app/handlers/auth"
+	"app/handlers/designsystem"
 	"app/handlers/welcome"
 )
 
 func Web(route *routing.Router, cfg *config.Config) {
 	route.Get("/", welcome.Show)
+
+	// The component catalogue is a development tool, served only locally and in tests.
+	if cfg.App.Env == config.Local || cfg.App.Env == config.Testing {
+		route.Get("/design-system", designsystem.Show).Name("design_system")
+	}
 
 	route.Middleware(auth.RedirectIfAuthenticated{}).Group(func(route *routing.Router) {
 		route.Get("/login", webauth.ShowLogin).Name("login")
