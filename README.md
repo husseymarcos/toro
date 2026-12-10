@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo/toro-app-icon.png" alt="Toro App Icon — Obsidian Ember" width="160" />
+  <img src="assets/logo/toro-app-icon-rounded.png" alt="Toro App Icon — Obsidian Ember" width="160" />
 </p>
 
 <h1 align="center">Toro</h1>
