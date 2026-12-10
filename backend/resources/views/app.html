@@ -3,14 +3,25 @@
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <link rel="icon" href="/favicon.ico">
-        <link rel="preconnect" href="https://fonts.bunny.net">
-        <link rel="stylesheet" href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600|instrument-serif:400,400i">
+        <meta name="color-scheme" content="light dark">
+        <script>
+            (function () {
+                var theme;
+                try { theme = localStorage.getItem('toro-theme'); } catch (e) {}
+                if (theme !== 'light' && theme !== 'dark') {
+                    theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+                }
+                document.documentElement.dataset.theme = theme;
+            })();
+        </script>
+        <link rel="icon" href="/favicon.ico" sizes="any">
+        <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+        <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
         {{viteReactRefresh}}
         {{vite "resources/js/app.tsx" (print "resources/js/pages/" .Component ".tsx")}}
         {{.Head}}
     </head>
-    <body class="antialiased">
+    <body class="bg-canvas text-fg antialiased">
         {{.Body}}
     </body>
 </html>

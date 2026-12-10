@@ -59,7 +59,7 @@ func TestGuestsAreRedirectedToLogin(t *testing.T) {
 func TestLoginPageRendersForGuests(t *testing.T) {
 	client := tests.New(t)
 
-	client.Get("/login").AssertOK().AssertSee("Sign in to Toro")
+	client.Get("/login").AssertOK().AssertInertia("Auth/Login")
 }
 
 func TestSessionLoginAndLogout(t *testing.T) {
@@ -72,7 +72,7 @@ func TestSessionLoginAndLogout(t *testing.T) {
 		Post("/login", loginForm("toro@example.com", "password")).
 		AssertRedirect("/dashboard")
 
-	client.Get("/dashboard").AssertOK().AssertSee("toro@example.com")
+	client.Get("/dashboard").AssertOK().AssertInertia("Dashboard").AssertProp("email", "toro@example.com")
 
 	// Signed-in users are redirected away from the guest-only login page.
 	client.WithoutRedirects().Get("/login").AssertRedirectToRoute("dashboard")

@@ -3,7 +3,8 @@ import { createInertiaApp } from '@inertiajs/react';
 
 void createInertiaApp({
     serverHead: true,
+    title: (title) => (title ? `${title} · Toro` : 'Toro'),
     progress: {
-        color: '#F53003',
+        color: '#FF5B2E',
     },
 });
