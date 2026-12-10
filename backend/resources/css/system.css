@@ -1,0 +1,1119 @@
+/*
+ * Toro design system: Obsidian Ember, glossy edition.
+ *
+ * Single source of truth for every color, font, radius, shadow and motion curve on the web.
+ * Colors are semantic and switch with [data-theme="light" | "dark"] on any element, so a
+ * subtree can be rendered in the other theme. The @theme block maps them to Tailwind
+ * utilities (bg-canvas, text-fg, border-line, ...). Tailwind's default palette is off: a
+ * color that is not defined here cannot be used anywhere in the app.
+ *
+ * React components: resources/js/components/system.tsx
+ * Live catalogue:   /design-system (local and testing environments only)
+ * Rules and rationale: DESIGN.md at the repo root
+ */
+
+@theme {
+    --color-*: initial;
+
+    --font-sans: 'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --font-mono: 'Geist Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
+
+    --radius-xs: 4px;
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --radius-xl: 18px;
+    --radius-2xl: 24px;
+
+    --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* Thirteen colors in total: eight neutrals, one accent (plus its text), three statuses. */
+@theme inline {
+    --color-canvas: var(--canvas);
+    --color-surface: var(--surface);
+    --color-raised: var(--raised);
+    --color-line: var(--line);
+    --color-line-strong: var(--line-strong);
+    --color-fg: var(--fg);
+    --color-muted: var(--muted);
+    --color-subtle: var(--subtle);
+    --color-accent: var(--accent);
+    --color-accent-fg: var(--accent-fg);
+    --color-ok: var(--ok);
+    --color-warn: var(--warn);
+    --color-danger: var(--danger);
+    --color-transparent: transparent;
+    --color-current: currentColor;
+}
+
+/* Light theme (default). */
+:root,
+[data-theme='light'] {
+    color-scheme: light;
+
+    --canvas: #f4f4f5;
+    --surface: #ffffff;
+    --raised: #fafafa;
+    --line: #e4e4e7;
+    --line-strong: #d4d4d8;
+    --fg: #0c0c0f;
+    --muted: #71717a;
+    --subtle: #a1a1aa;
+    --accent: #ff5b2e;
+    --accent-fg: #2b0a00;
+    --ok: #15803d;
+    --warn: #b45309;
+    --danger: #dc2626;
+
+    /* Mixed into tone colors to make readable text: darker on light, lighter on dark. */
+    --ink: #000000;
+
+    --gloss: linear-gradient(180deg, #ffffff 0%, #f1f1f4 100%);
+    --gloss-hover: linear-gradient(180deg, #ffffff 0%, #e9e9ee 100%);
+    --shadow-gloss:
+        inset 0 1.5px 1px #ffffff, inset 0 -1.5px 1px rgb(9 9 11 / 0.08), 0 1.5px 3px rgb(9 9 11 / 0.08),
+        0 0 0 1px rgb(9 9 11 / 0.11);
+    --shadow-gloss-press: inset 0 2px 3px rgb(9 9 11 / 0.14), 0 0 0 1px rgb(9 9 11 / 0.14);
+
+    --gloss-ink: linear-gradient(180deg, #2b2b30 0%, #121215 100%);
+    --gloss-ink-hover: linear-gradient(180deg, #37373d 0%, #1b1b1f 100%);
+    --ink-fg: #ffffff;
+    --shadow-ink:
+        inset 0 1.5px 1px rgb(255 255 255 / 0.24), inset 0 -2px 1.5px rgb(0 0 0 / 0.55), 0 2px 4px rgb(9 9 11 / 0.24),
+        0 0 0 1px rgb(9 9 11 / 0.85);
+    --shadow-ink-press: inset 0 2px 3px rgb(0 0 0 / 0.65), 0 0 0 1px rgb(9 9 11 / 0.88);
+
+    --shadow-well: inset 0 1px 2px rgb(9 9 11 / 0.07), 0 1px 0 rgb(255 255 255 / 0.9), 0 0 0 1px rgb(9 9 11 / 0.09);
+    --well: #ffffff;
+
+    --card: linear-gradient(180deg, #ffffff 0%, #fbfbfc 100%);
+    --shadow-card:
+        inset 0 1px 0 #ffffff, 0 1px 2px rgb(9 9 11 / 0.05), 0 8px 24px -8px rgb(9 9 11 / 0.08),
+        0 0 0 1px rgb(9 9 11 / 0.07);
+    --shadow-card-hover:
+        inset 0 1px 0 #ffffff, 0 2px 4px rgb(9 9 11 / 0.06), 0 16px 32px -12px rgb(9 9 11 / 0.16),
+        0 0 0 1px rgb(9 9 11 / 0.09);
+    --sheen: linear-gradient(180deg, rgb(255 255 255 / 0.9) 0%, rgb(255 255 255 / 0) 100%);
+
+    --shadow-menu: 0 0 0 1px rgb(9 9 11 / 0.08), 0 4px 8px -2px rgb(9 9 11 / 0.08), 0 16px 32px -8px rgb(9 9 11 / 0.18);
+}
+
+/* Dark theme: obsidian surfaces, the same ember. */
+[data-theme='dark'] {
+    color-scheme: dark;
+
+    --canvas: #09090d;
+    --surface: #131318;
+    --raised: #1b1b22;
+    --line: #26262e;
+    --line-strong: #36363f;
+    --fg: #f7f6f3;
+    --muted: #9b9ba6;
+    --subtle: #63636e;
+    --accent: #ff5b2e;
+    --accent-fg: #2b0a00;
+    --ok: #4ade80;
+    --warn: #fbbf24;
+    --danger: #f87171;
+
+    --ink: #ffffff;
+
+    --gloss: linear-gradient(180deg, #2a2a33 0%, #1c1c23 100%);
+    --gloss-hover: linear-gradient(180deg, #33333d 0%, #23232b 100%);
+    --shadow-gloss:
+        inset 0 1px 0.5px rgb(255 255 255 / 0.14), inset 0 -1.5px 1px rgb(0 0 0 / 0.4), 0 1.5px 3px rgb(0 0 0 / 0.4),
+        0 0 0 1px rgb(0 0 0 / 0.7);
+    --shadow-gloss-press: inset 0 2px 3px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(0 0 0 / 0.75);
+
+    --gloss-ink: linear-gradient(180deg, #ffffff 0%, #e4e4e8 100%);
+    --gloss-ink-hover: linear-gradient(180deg, #ffffff 0%, #ededf0 100%);
+    --ink-fg: #0c0c0f;
+    --shadow-ink:
+        inset 0 1.5px 1px #ffffff, inset 0 -1.5px 1px rgb(0 0 0 / 0.18), 0 2px 4px rgb(0 0 0 / 0.5),
+        0 0 0 1px rgb(0 0 0 / 0.6);
+    --shadow-ink-press: inset 0 2px 3px rgb(0 0 0 / 0.3), 0 0 0 1px rgb(0 0 0 / 0.6);
+
+    --shadow-well: inset 0 1px 3px rgb(0 0 0 / 0.6), 0 1px 0 rgb(255 255 255 / 0.05), 0 0 0 1px rgb(255 255 255 / 0.08);
+    --well: #0e0e13;
+
+    --card: linear-gradient(180deg, #1a1a21 0%, #141419 100%);
+    --shadow-card:
+        inset 0 1px 0 rgb(255 255 255 / 0.07), 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 24px -8px rgb(0 0 0 / 0.5),
+        0 0 0 1px rgb(0 0 0 / 0.7);
+    --shadow-card-hover:
+        inset 0 1px 0 rgb(255 255 255 / 0.1), 0 2px 4px rgb(0 0 0 / 0.5), 0 16px 32px -12px rgb(0 0 0 / 0.7),
+        0 0 0 1px rgb(255 255 255 / 0.06);
+    --sheen: linear-gradient(180deg, rgb(255 255 255 / 0.05) 0%, rgb(255 255 255 / 0) 100%);
+
+    --shadow-menu:
+        0 0 0 1px rgb(255 255 255 / 0.06), 0 0 0 1.5px rgb(0 0 0 / 0.6), 0 8px 16px -4px rgb(0 0 0 / 0.5),
+        0 24px 48px -12px rgb(0 0 0 / 0.7);
+}
+
+:root {
+    /* Glossy ember: the accent's only finish. */
+    --gloss-accent: linear-gradient(180deg, #ff9a6e 0%, #ff6a3d 50%, #f2471a 100%);
+    --gloss-accent-hover: linear-gradient(180deg, #ffa47b 0%, #ff754b 50%, #f65023 100%);
+    --shadow-accent:
+        inset 0 1.5px 1px rgb(255 255 255 / 0.55), inset 0 -2px 1.5px rgb(140 30 0 / 0.35),
+        0 2px 6px rgb(242 71 26 / 0.35), 0 0 0 1px #d63c12;
+    --shadow-accent-press: inset 0 2px 3px rgb(120 25 0 / 0.5), 0 0 0 1px #d63c12;
+    --gradient-accent: linear-gradient(135deg, #ff5b2e 0%, #ff9a6e 100%);
+
+    --duration-fast: 120ms;
+    --duration-base: 220ms;
+    --duration-slow: 420ms;
+}
+
+/* Tones: one mid color per state. Text and tint are mixed from it per theme. */
+[data-tone] {
+    --tone-fg: color-mix(in oklab, var(--tone) 68%, var(--ink));
+    --tone-soft: color-mix(in oklab, var(--tone) 13%, transparent);
+    --tone-line: color-mix(in oklab, var(--tone) 32%, transparent);
+}
+[data-tone='neutral'] {
+    --tone: #8e8e99;
+}
+[data-tone='accent'] {
+    --tone: #ff5b2e;
+}
+[data-tone='ok'] {
+    --tone: #22b07d;
+}
+[data-tone='warn'] {
+    --tone: #f2a93b;
+}
+[data-tone='danger'] {
+    --tone: #ef4a4f;
+}
+
+@layer base {
+    html {
+        background: var(--canvas);
+        color: var(--fg);
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+    }
+
+    ::selection {
+        background: color-mix(in oklab, var(--accent) 30%, transparent);
+    }
+
+    :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+            animation-duration: 0.01ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: 0.01ms !important;
+        }
+    }
+}
+
+/* Type roles. Use these instead of ad-hoc sizes so web and iOS keep one scale. */
+@utility type-numeral {
+    font-size: 48px;
+    line-height: 52px;
+    font-weight: 600;
+    letter-spacing: -0.045em;
+    font-variant-numeric: tabular-nums;
+}
+@utility type-title {
+    font-size: 26px;
+    line-height: 32px;
+    font-weight: 600;
+    letter-spacing: -0.035em;
+}
+@utility type-heading {
+    font-size: 15px;
+    line-height: 22px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+}
+@utility type-body {
+    font-size: 14px;
+    line-height: 21px;
+    font-weight: 400;
+    letter-spacing: -0.006em;
+}
+@utility type-label {
+    font-size: 11px;
+    line-height: 16px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    font-family: var(--font-mono);
+}
+@utility type-caption {
+    font-size: 12.5px;
+    line-height: 18px;
+    font-weight: 400;
+}
+@utility tabular {
+    font-variant-numeric: tabular-nums;
+}
+
+@layer components {
+    /* Buttons: one pill shape, five finishes. The press sinks 1px and the gloss turns to an inset shadow. */
+    .ds-btn {
+        display: inline-flex;
+        flex-shrink: 0;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        height: 36px;
+        padding: 0 16px;
+        border-radius: 999px;
+        font-size: 13.5px;
+        font-weight: 500;
+        letter-spacing: -0.01em;
+        white-space: nowrap;
+        cursor: pointer;
+        user-select: none;
+        transition:
+            background var(--duration-fast),
+            box-shadow var(--duration-fast),
+            transform 90ms ease;
+    }
+    .ds-btn:active:not(:disabled) {
+        transform: translateY(1px) scale(0.985);
+    }
+    .ds-btn svg {
+        flex-shrink: 0;
+        transition: transform 0.25s var(--ease-spring);
+    }
+    .ds-btn:hover:not(:disabled) svg {
+        transform: scale(1.12);
+    }
+    .ds-btn--sm {
+        height: 28px;
+        padding: 0 12px;
+        gap: 5px;
+        font-size: 12.5px;
+    }
+    .ds-btn--lg {
+        height: 44px;
+        padding: 0 22px;
+        font-size: 15px;
+    }
+    .ds-btn:disabled:not([aria-busy]) {
+        cursor: not-allowed;
+        background: var(--raised);
+        color: var(--subtle);
+        box-shadow: 0 0 0 1px var(--line);
+        text-shadow: none;
+    }
+    .ds-btn[aria-busy] {
+        cursor: progress;
+        opacity: 0.8;
+    }
+
+    .ds-gloss {
+        background: var(--gloss);
+        color: var(--fg);
+        box-shadow: var(--shadow-gloss);
+    }
+    .ds-gloss:hover:not(:disabled) {
+        background: var(--gloss-hover);
+    }
+    .ds-gloss:active:not(:disabled) {
+        box-shadow: var(--shadow-gloss-press);
+    }
+    .ds-gloss-ink {
+        background: var(--gloss-ink);
+        color: var(--ink-fg);
+        box-shadow: var(--shadow-ink);
+    }
+    .ds-gloss-ink:hover:not(:disabled) {
+        background: var(--gloss-ink-hover);
+    }
+    .ds-gloss-ink:active:not(:disabled) {
+        box-shadow: var(--shadow-ink-press);
+    }
+    .ds-gloss-accent {
+        background: var(--gloss-accent);
+        color: var(--accent-fg);
+        text-shadow: 0 1px 0 rgb(255 255 255 / 0.25);
+        box-shadow: var(--shadow-accent);
+    }
+    .ds-gloss-accent:hover:not(:disabled) {
+        background: var(--gloss-accent-hover);
+    }
+    .ds-gloss-accent:active:not(:disabled) {
+        box-shadow: var(--shadow-accent-press);
+    }
+    .ds-gloss-danger {
+        background: linear-gradient(180deg, #f2666a 0%, #e5484d 50%, #c42c35 100%);
+        color: #ffffff;
+        text-shadow: 0 1px 0 rgb(100 0 10 / 0.4);
+        box-shadow:
+            inset 0 1.5px 1px rgb(255 255 255 / 0.4),
+            inset 0 -2px 1.5px rgb(80 0 10 / 0.4),
+            0 2px 4px rgb(180 35 50 / 0.28),
+            0 0 0 1px #a8202c;
+    }
+    .ds-gloss-danger:active:not(:disabled) {
+        box-shadow:
+            inset 0 2px 3px rgb(60 0 8 / 0.6),
+            0 0 0 1px #a8202c;
+    }
+    .ds-ghost {
+        color: var(--muted);
+    }
+    .ds-ghost:hover:not(:disabled) {
+        background: color-mix(in oklab, var(--fg) 6%, transparent);
+        color: var(--fg);
+    }
+
+    /* Icon buttons: round and glossy; the icon answers the pointer with a small spring. */
+    .ds-icon-btn {
+        display: inline-grid;
+        flex-shrink: 0;
+        place-items: center;
+        width: 34px;
+        height: 34px;
+        border-radius: 999px;
+        cursor: pointer;
+        transition:
+            background var(--duration-fast),
+            box-shadow var(--duration-fast),
+            transform 90ms ease;
+    }
+    .ds-icon-btn > svg {
+        width: 16px;
+        height: 16px;
+        transition: transform 0.28s var(--ease-spring);
+    }
+    .ds-icon-btn:hover:not(:disabled) > svg {
+        transform: scale(1.14) rotate(-6deg);
+    }
+    .ds-icon-btn:active:not(:disabled) {
+        transform: scale(0.92);
+    }
+
+    /* Badges: a glossy candy pill in the state's own color, always with a word. */
+    .ds-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 22px;
+        padding: 0 9px;
+        border-radius: 999px;
+        color: #ffffff;
+        font-size: 12px;
+        font-weight: 550;
+        white-space: nowrap;
+        text-shadow: 0 1px 0 color-mix(in oklab, var(--tone) 55%, black);
+        background: linear-gradient(
+            180deg,
+            color-mix(in oklab, var(--tone) 70%, white) 0%,
+            var(--tone) 55%,
+            color-mix(in oklab, var(--tone) 86%, black) 100%
+        );
+        box-shadow:
+            inset 0 1px 0.5px rgb(255 255 255 / 0.6),
+            inset 0 -1.5px 1px color-mix(in oklab, var(--tone) 60%, black),
+            0 1.5px 3px color-mix(in oklab, var(--tone) 35%, transparent),
+            0 0 0 1px color-mix(in oklab, var(--tone) 72%, black);
+        transition: transform 0.25s var(--ease-spring);
+    }
+    .ds-badge[data-tone='warn'] {
+        color: #4a2c00;
+        text-shadow: 0 1px 0 rgb(255 255 255 / 0.4);
+    }
+    .ds-badge:hover {
+        transform: translateY(-1px) scale(1.03);
+    }
+    .ds-badge svg {
+        width: 12px;
+        height: 12px;
+        flex-shrink: 0;
+    }
+
+    .ds-count {
+        display: inline-grid;
+        place-items: center;
+        min-width: 20px;
+        height: 20px;
+        padding: 0 6px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        color: var(--fg);
+        background: var(--gloss);
+        box-shadow: var(--shadow-gloss);
+    }
+    .ds-count--accent {
+        color: var(--accent-fg);
+        background: var(--gloss-accent);
+        box-shadow: var(--shadow-accent);
+    }
+
+    /* Keycaps: a real key with depth that goes down when pressed. */
+    .ds-kbd {
+        display: inline-grid;
+        place-items: center;
+        min-width: 22px;
+        height: 22px;
+        padding: 0 6px;
+        border-radius: var(--radius-sm);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--muted);
+        background: var(--gloss);
+        box-shadow:
+            var(--shadow-gloss),
+            0 2px 0 color-mix(in oklab, var(--fg) 12%, transparent);
+        transform: translateY(-1px);
+        transition:
+            transform 70ms,
+            box-shadow 70ms;
+    }
+    .ds-kbd:active {
+        transform: translateY(1px);
+        box-shadow: var(--shadow-gloss);
+    }
+
+    /* Inputs: a sunken well, the opposite of the raised buttons. */
+    .ds-input {
+        width: 100%;
+        height: 38px;
+        padding: 0 12px;
+        border-radius: var(--radius-md);
+        font-size: 14px;
+        color: var(--fg);
+        background: var(--well);
+        box-shadow: var(--shadow-well);
+        outline: none;
+        transition: box-shadow var(--duration-fast);
+    }
+    .ds-input::placeholder,
+    .ds-textarea textarea::placeholder {
+        color: var(--subtle);
+    }
+    .ds-input:focus,
+    .ds-input:focus-visible {
+        outline: none;
+        box-shadow:
+            var(--shadow-well),
+            0 0 0 1px var(--accent),
+            0 0 0 4px color-mix(in oklab, var(--accent) 22%, transparent);
+    }
+    .ds-input[aria-invalid='true'] {
+        box-shadow:
+            var(--shadow-well),
+            0 0 0 1px var(--danger),
+            0 0 0 4px color-mix(in oklab, var(--danger) 16%, transparent);
+    }
+    .ds-input:disabled {
+        cursor: not-allowed;
+        opacity: 0.55;
+    }
+
+    /* Stepper: − value + for weights and reps. */
+    .ds-stepper {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 40px;
+        padding: 3px;
+        border-radius: 999px;
+        background: var(--well);
+        box-shadow: var(--shadow-well);
+    }
+    .ds-stepper input {
+        width: 64px;
+        height: 100%;
+        background: transparent;
+        outline: none;
+        font-size: 16px;
+        font-weight: 600;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.02em;
+    }
+    .ds-stepper button {
+        display: grid;
+        place-items: center;
+        width: 34px;
+        height: 34px;
+        border-radius: 999px;
+        color: var(--fg);
+        background: var(--gloss);
+        box-shadow: var(--shadow-gloss);
+        cursor: pointer;
+        transition: transform 90ms ease;
+    }
+    .ds-stepper button:active {
+        transform: scale(0.9);
+        box-shadow: var(--shadow-gloss-press);
+    }
+
+    /* Textarea: the composer. A well that grows with its text, with actions in its footer. */
+    .ds-textarea {
+        display: flex;
+        flex-direction: column;
+        border-radius: var(--radius-lg);
+        background: var(--well);
+        box-shadow: var(--shadow-well);
+        transition: box-shadow var(--duration-fast);
+    }
+    .ds-textarea:focus-within {
+        box-shadow:
+            var(--shadow-well),
+            0 0 0 1px var(--accent),
+            0 0 0 4px color-mix(in oklab, var(--accent) 22%, transparent);
+    }
+    .ds-textarea textarea {
+        min-height: 72px;
+        max-height: 240px;
+        padding: 12px 14px 6px;
+        background: transparent;
+        font-size: 14px;
+        line-height: 21px;
+        outline: none;
+        resize: none;
+        field-sizing: content;
+    }
+    .ds-textarea__footer {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 6px;
+        padding: 6px 8px 8px 14px;
+    }
+
+    /* Select: a glossy trigger and a menu that springs out of it. */
+    .ds-select {
+        position: relative;
+        display: inline-block;
+    }
+    .ds-select__trigger {
+        display: flex;
+        width: 100%;
+        align-items: center;
+        gap: 8px;
+        height: 38px;
+        padding: 0 10px 0 14px;
+        border-radius: var(--radius-md);
+        font-size: 14px;
+        text-align: left;
+        cursor: pointer;
+    }
+    .ds-select__trigger > svg:last-child {
+        margin-left: auto;
+        color: var(--muted);
+        transition: transform var(--duration-base) var(--ease-spring);
+    }
+    .ds-select__trigger[aria-expanded='true'] > svg:last-child {
+        transform: rotate(180deg);
+    }
+    .ds-select__trigger:focus-visible {
+        outline: none;
+        box-shadow:
+            var(--shadow-gloss),
+            0 0 0 4px color-mix(in oklab, var(--accent) 25%, transparent);
+    }
+    .ds-select__menu {
+        position: absolute;
+        top: calc(100% + 6px);
+        left: 0;
+        z-index: 30;
+        min-width: 100%;
+        max-height: 300px;
+        overflow-y: auto;
+        padding: 4px;
+        border-radius: var(--radius-lg);
+        background: var(--surface);
+        box-shadow: var(--shadow-menu);
+        transform-origin: top center;
+        animation: ds-pop var(--duration-base) var(--ease-spring);
+    }
+    .ds-option {
+        display: flex;
+        width: 100%;
+        align-items: center;
+        gap: 10px;
+        min-height: 34px;
+        padding: 6px 10px;
+        border-radius: var(--radius-sm);
+        font-size: 13.5px;
+        text-align: left;
+        cursor: pointer;
+    }
+    .ds-option[data-active] {
+        background: color-mix(in oklab, var(--fg) 6%, transparent);
+    }
+    .ds-option > svg:first-child {
+        color: var(--muted);
+    }
+    .ds-option__check {
+        margin-left: auto;
+        color: var(--accent);
+        animation: ds-pop 0.3s var(--ease-spring);
+    }
+
+    .ds-checkbox {
+        appearance: none;
+        display: inline-grid;
+        place-items: center;
+        width: 18px;
+        height: 18px;
+        flex-shrink: 0;
+        border-radius: var(--radius-sm);
+        background: var(--well);
+        box-shadow: var(--shadow-well);
+        cursor: pointer;
+        transition: transform 90ms ease;
+    }
+    .ds-checkbox:active {
+        transform: scale(0.9);
+    }
+    .ds-checkbox:checked {
+        background: var(--gloss-accent);
+        box-shadow: var(--shadow-accent);
+    }
+    .ds-checkbox:checked::after {
+        content: '';
+        width: 10px;
+        height: 10px;
+        background: var(--accent-fg);
+        clip-path: polygon(14% 44%, 0 59%, 39% 96%, 100% 24%, 86% 10%, 38% 68%);
+        animation: ds-pop 0.3s var(--ease-spring);
+    }
+
+    .ds-switch {
+        position: relative;
+        width: 40px;
+        height: 24px;
+        flex-shrink: 0;
+        border-radius: 999px;
+        background: var(--well);
+        box-shadow: var(--shadow-well);
+        cursor: pointer;
+    }
+    .ds-switch::after {
+        content: '';
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 18px;
+        height: 18px;
+        border-radius: 999px;
+        background: linear-gradient(180deg, #ffffff 0%, #ececf0 100%);
+        box-shadow:
+            inset 0 1px 0 #ffffff,
+            0 1px 3px rgb(0 0 0 / 0.3),
+            0 0 0 0.5px rgb(0 0 0 / 0.15);
+        transition:
+            transform var(--duration-base) var(--ease-spring),
+            width var(--duration-base) var(--ease-spring);
+    }
+    .ds-switch:active::after {
+        width: 22px;
+    }
+    .ds-switch[aria-checked='true'] {
+        background: var(--gloss-accent);
+        box-shadow: var(--shadow-accent);
+    }
+    .ds-switch[aria-checked='true']::after {
+        transform: translateX(16px);
+    }
+    .ds-switch[aria-checked='true']:active::after {
+        transform: translateX(12px);
+    }
+
+    /* Segmented control: a sunken track; an ember thumb springs to the selected segment. */
+    .ds-seg {
+        position: relative;
+        display: inline-flex;
+        padding: 3px;
+        border-radius: 999px;
+        background: var(--well);
+        box-shadow: var(--shadow-well);
+        isolation: isolate;
+    }
+    .ds-seg__thumb {
+        position: absolute;
+        top: 3px;
+        bottom: 3px;
+        left: 0;
+        z-index: -1;
+        border-radius: 999px;
+        background: var(--gloss-accent);
+        box-shadow: var(--shadow-accent);
+        transition:
+            transform 0.42s var(--ease-spring),
+            width 0.42s var(--ease-spring);
+    }
+    .ds-seg__item {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 30px;
+        padding: 0 14px;
+        border-radius: 999px;
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 500;
+        white-space: nowrap;
+        cursor: pointer;
+        transition:
+            color var(--duration-base),
+            transform 0.2s var(--ease-spring);
+    }
+    .ds-seg__item:hover {
+        color: var(--fg);
+    }
+    .ds-seg__item:active {
+        transform: scale(0.94);
+    }
+    .ds-seg__item[aria-pressed='true'] {
+        color: var(--accent-fg);
+    }
+    .ds-seg__item svg {
+        width: 14px;
+        height: 14px;
+    }
+
+    /* Cards: a glossy slab with a top highlight and a soft sheen. Never nest a card in a card. */
+    .ds-card {
+        position: relative;
+        border-radius: var(--radius-xl);
+        background: var(--card);
+        box-shadow: var(--shadow-card);
+        isolation: isolate;
+    }
+    .ds-card::before {
+        content: '';
+        position: absolute;
+        inset: 0 0 auto;
+        z-index: -1;
+        height: 56px;
+        border-radius: inherit;
+        background: var(--sheen);
+        pointer-events: none;
+    }
+
+    /* Calendar day: a sunken cell; today is raised and ringed in ember. */
+    .ds-day {
+        display: flex;
+        height: 72px;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 8px;
+        border-radius: var(--radius-md);
+        color: var(--muted);
+        background: var(--well);
+        box-shadow: var(--shadow-well);
+    }
+    .ds-day[data-today] {
+        color: var(--accent);
+        background: var(--card);
+        box-shadow:
+            var(--shadow-card),
+            0 0 0 1.5px var(--accent),
+            0 8px 24px -8px color-mix(in oklab, var(--accent) 50%, transparent);
+    }
+    .ds-day svg {
+        color: var(--fg);
+    }
+
+    /* Discipline chips: a glossy pill with the discipline's icon and name. */
+    .ds-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 30px;
+        padding: 0 12px;
+        border-radius: 999px;
+        font-size: 12.5px;
+        font-weight: 500;
+        white-space: nowrap;
+        color: var(--fg);
+        background: var(--gloss);
+        box-shadow: var(--shadow-gloss);
+    }
+    .ds-chip svg {
+        width: 14px;
+        height: 14px;
+    }
+
+    .ds-menu {
+        min-width: 190px;
+        padding: 4px;
+        border-radius: var(--radius-lg);
+        background: var(--surface);
+        box-shadow: var(--shadow-menu);
+        transform-origin: top left;
+        animation: ds-pop var(--duration-base) var(--ease-spring);
+    }
+    .ds-menu__item {
+        display: flex;
+        width: 100%;
+        align-items: center;
+        gap: 10px;
+        height: 32px;
+        padding: 0 10px;
+        border-radius: var(--radius-sm);
+        font-size: 13.5px;
+        text-align: left;
+        cursor: pointer;
+    }
+    .ds-menu__item:hover,
+    .ds-menu__item:focus-visible {
+        outline: none;
+        background: color-mix(in oklab, var(--fg) 6%, transparent);
+    }
+    .ds-menu__item svg {
+        width: 15px;
+        height: 15px;
+        color: var(--muted);
+    }
+    .ds-menu__item--danger,
+    .ds-menu__item--danger svg {
+        color: var(--danger);
+    }
+
+    .ds-nav-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 36px;
+        padding: 0 12px;
+        border-radius: 999px;
+        color: var(--muted);
+        font-size: 14px;
+        font-weight: 500;
+        transition:
+            background var(--duration-fast),
+            color var(--duration-fast);
+    }
+    .ds-nav-item:hover {
+        color: var(--fg);
+        background: color-mix(in oklab, var(--fg) 5%, transparent);
+    }
+    .ds-nav-item[aria-current='page'] {
+        color: var(--fg);
+        background: var(--gloss);
+        box-shadow: var(--shadow-gloss);
+    }
+    .ds-nav-item[aria-current='page'] svg {
+        color: var(--accent);
+    }
+
+    .ds-table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        font-size: 13.5px;
+    }
+    .ds-table th {
+        height: 34px;
+        padding: 0 14px;
+        color: var(--muted);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        text-align: left;
+        border-bottom: 1px solid var(--line);
+    }
+    .ds-table td {
+        height: 48px;
+        padding: 0 14px;
+        border-bottom: 1px solid var(--line);
+        font-variant-numeric: tabular-nums;
+    }
+    .ds-table tbody tr:last-child td {
+        border-bottom: 0;
+    }
+    .ds-table tbody tr {
+        transition: background var(--duration-fast);
+    }
+    .ds-table tbody tr:hover {
+        background: color-mix(in oklab, var(--fg) 3%, transparent);
+    }
+    .ds-table .is-num {
+        text-align: right;
+    }
+
+    .ds-page {
+        display: inline-grid;
+        place-items: center;
+        min-width: 32px;
+        height: 32px;
+        padding: 0 8px;
+        border-radius: 999px;
+        color: var(--muted);
+        font-size: 13.5px;
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+        transition: color var(--duration-fast);
+    }
+    .ds-page:hover:not(:disabled) {
+        color: var(--fg);
+    }
+    .ds-page[aria-current='page'] {
+        color: var(--fg);
+        background: var(--gloss);
+        box-shadow: var(--shadow-gloss);
+    }
+    .ds-page:disabled {
+        cursor: default;
+        opacity: 0.4;
+    }
+
+    /* Progress: one pill per step. Done ones pop in glossy ember, the current one breathes. */
+    .ds-segments {
+        display: flex;
+        gap: 4px;
+    }
+    .ds-segments > span {
+        height: 10px;
+        flex: 1;
+        border-radius: 999px;
+        background: var(--well);
+        box-shadow: var(--shadow-well);
+    }
+    .ds-segments > span[data-done] {
+        background: var(--gloss-accent);
+        box-shadow: var(--shadow-accent);
+        animation: ds-pop 0.4s var(--ease-spring) backwards;
+    }
+    .ds-segments > span[data-current] {
+        background: color-mix(in oklab, var(--accent) 30%, var(--well));
+        animation: ds-breathe 1.6s ease-in-out infinite;
+    }
+
+    /* Notices: a tinted banner with a glossy tone tile, a title, a line of detail and optional actions. */
+    .ds-notice {
+        position: relative;
+        display: flex;
+        gap: 12px;
+        padding: 14px;
+        border-radius: var(--radius-lg);
+        background: linear-gradient(
+            180deg,
+            color-mix(in oklab, var(--tone) 12%, var(--surface)) 0%,
+            color-mix(in oklab, var(--tone) 6%, var(--surface)) 100%
+        );
+        box-shadow:
+            inset 0 1px 0 rgb(255 255 255 / 0.12),
+            0 0 0 1px var(--tone-line);
+        animation: ds-rise 0.45s var(--ease-spring);
+    }
+    .ds-notice__icon {
+        display: grid;
+        flex-shrink: 0;
+        place-items: center;
+        width: 30px;
+        height: 30px;
+        border-radius: 9px;
+        color: #ffffff;
+        background: linear-gradient(
+            180deg,
+            color-mix(in oklab, var(--tone) 70%, white) 0%,
+            var(--tone) 55%,
+            color-mix(in oklab, var(--tone) 86%, black) 100%
+        );
+        box-shadow:
+            inset 0 1px 0.5px rgb(255 255 255 / 0.6),
+            inset 0 -1.5px 1px color-mix(in oklab, var(--tone) 60%, black),
+            0 2px 6px color-mix(in oklab, var(--tone) 40%, transparent),
+            0 0 0 1px color-mix(in oklab, var(--tone) 72%, black);
+    }
+    .ds-notice__icon svg {
+        width: 15px;
+        height: 15px;
+        filter: drop-shadow(0 1px 0 rgb(0 0 0 / 0.2));
+    }
+
+    /* Toasts: a floating ink pill for a quick confirmation. */
+    .ds-toast {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 6px 6px 8px;
+        border-radius: 999px;
+        color: var(--ink-fg);
+        background: var(--gloss-ink);
+        box-shadow:
+            var(--shadow-ink),
+            0 12px 28px -8px rgb(0 0 0 / 0.4);
+        animation: ds-rise 0.45s var(--ease-spring);
+    }
+    .ds-toast .ds-notice__icon {
+        width: 24px;
+        height: 24px;
+        border-radius: 999px;
+    }
+    .ds-toast .ds-notice__icon svg {
+        width: 13px;
+        height: 13px;
+    }
+
+    .ds-skeleton {
+        border-radius: var(--radius-sm);
+        background: linear-gradient(
+            90deg,
+            var(--line) 0%,
+            color-mix(in oklab, var(--line) 50%, var(--surface)) 50%,
+            var(--line) 100%
+        );
+        background-size: 200% 100%;
+        animation: ds-shimmer 1.4s ease-in-out infinite;
+    }
+
+    .ds-spinner {
+        width: 14px;
+        height: 14px;
+        border-radius: 999px;
+        border: 2px solid currentColor;
+        border-right-color: transparent;
+        animation: ds-spin 0.7s linear infinite;
+    }
+}
+
+@keyframes ds-pop {
+    from {
+        opacity: 0;
+        transform: scale(0.94) translateY(-2px);
+    }
+}
+@keyframes ds-rise {
+    from {
+        opacity: 0;
+        transform: translateY(6px) scale(0.98);
+    }
+}
+@keyframes ds-breathe {
+    50% {
+        opacity: 0.45;
+    }
+}
+@keyframes ds-shimmer {
+    from {
+        background-position: 100% 0;
+    }
+    to {
+        background-position: -100% 0;
+    }
+}
+@keyframes ds-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}

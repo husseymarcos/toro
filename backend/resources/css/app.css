@@ -1,0 +1,8 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+@import './system.css';
+
+@source '../js';
+
+@source not '../../storage';
