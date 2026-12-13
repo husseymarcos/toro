@@ -1,0 +1,33 @@
+name: Design tokens
+
+on:
+  push:
+    paths:
+      - "design/**"
+      - "DESIGN.md"
+      - "backend/resources/css/system.css"
+      - ".github/workflows/design-tokens.yml"
+  pull_request:
+    paths:
+      - "design/**"
+      - "DESIGN.md"
+      - "backend/resources/css/system.css"
+      - ".github/workflows/design-tokens.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  tokens:
+    name: tokens
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check generated tokens are fresh and in sync
+        run: python3 design/generate_tokens.py --check
+      - name: Unit tests
+        run: python3 -m unittest discover -s design -v
+      - name: Swift parses
+        run: swiftc -parse design/generated/ToroTokens.swift
+      - name: Swift typechecks
+        run: swiftc -typecheck design/generated/ToroTokens.swift
