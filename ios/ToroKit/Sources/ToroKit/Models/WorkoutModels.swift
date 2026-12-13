@@ -209,7 +209,7 @@ extension WorkoutExercise {
 }
 
 @Model
-public final class EnduranceStep {
+public final class EnduranceStepRecord {
     @Attribute(.unique) public var id: UUID
     public var workoutId: UUID
     public var stepIndex: Int
@@ -250,7 +250,7 @@ public final class EnduranceStep {
     }
 }
 
-extension EnduranceStep {
+extension EnduranceStepRecord {
     public convenience init(dto: EnduranceStepDTO) {
         self.init(
             id: dto.id, workoutId: dto.workoutId, stepIndex: dto.stepIndex,
@@ -501,8 +501,8 @@ public final class Workout {
     @Relationship(deleteRule: .cascade, inverse: \WorkoutExercise.workout)
     public var workoutExercises: [WorkoutExercise]?
 
-    @Relationship(deleteRule: .cascade, inverse: \EnduranceStep.workout)
-    public var enduranceSteps: [EnduranceStep]?
+    @Relationship(deleteRule: .cascade, inverse: \EnduranceStepRecord.workout)
+    public var enduranceSteps: [EnduranceStepRecord]?
 
     @Relationship(deleteRule: .cascade, inverse: \BrickLeg.workout)
     public var brickLegs: [BrickLeg]?
@@ -582,7 +582,7 @@ extension Workout {
         let exercises = dto.workoutExercises.map { WorkoutExercise(dto: $0) }
         for exercise in exercises { exercise.workout = self }
         workoutExercises = exercises
-        let steps = dto.enduranceSteps.map { EnduranceStep(dto: $0) }
+        let steps = dto.enduranceSteps.map { EnduranceStepRecord(dto: $0) }
         for step in steps { step.workout = self }
         enduranceSteps = steps
         let legs = dto.brickLegs.map { BrickLeg(dto: $0) }
@@ -629,7 +629,7 @@ extension Workout {
         )
         enduranceSteps = Self.reconciled(
             existing: enduranceSteps ?? [], dtos: dto.enduranceSteps,
-            make: { EnduranceStep(dto: $0) },
+            make: { EnduranceStepRecord(dto: $0) },
             apply: { $0.apply(dto: $1) },
             link: { $0.workout = self }
         )
@@ -691,7 +691,7 @@ public enum ToroSchema {
     public static let models: [any PersistentModel.Type] = [
         TrainingBlock.self, Exercise.self, GymProfile.self, Shoe.self,
         ReadinessCheckin.self, FeedbackItem.self, Workout.self,
-        WorkoutExercise.self, WorkoutSet.self, EnduranceStep.self,
+        WorkoutExercise.self, WorkoutSet.self, EnduranceStepRecord.self,
         BrickLeg.self, EnduranceTelemetry.self,
     ]
 

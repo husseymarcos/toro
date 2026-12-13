@@ -58,7 +58,7 @@ public typealias Step = EnduranceStep
 
 /// One GPS sample fed to `RunEngine`: when it was taken and the runner's
 /// cumulative distance since workout start, in metres.
-public struct RunSample: Equatable, Sendable {
+public struct RunEngineSample: Equatable, Sendable {
     public let timestamp: Date
     public let distanceMeters: Double
 

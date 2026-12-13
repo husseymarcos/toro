@@ -304,8 +304,8 @@ final class RunEngineTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func sample(at seconds: TimeInterval, meters: Double) -> RunSample {
-        RunSample(timestamp: Date(timeIntervalSince1970: seconds), distanceMeters: meters)
+    private func sample(at seconds: TimeInterval, meters: Double) -> RunEngineSample {
+        RunEngineSample(timestamp: Date(timeIntervalSince1970: seconds), distanceMeters: meters)
     }
 
     private func speed(forPace paceSecPerKm: Double) -> Double {
@@ -317,7 +317,7 @@ final class RunEngineTests: XCTestCase {
     private func timeline(
         segments: [(duration: TimeInterval, speed: Double)],
         interval: TimeInterval = 1
-    ) -> [RunSample] {
+    ) -> [RunEngineSample] {
         var samples = [sample(at: 0, meters: 0)]
         var now: TimeInterval = 0
         var distance = 0.0
@@ -334,7 +334,7 @@ final class RunEngineTests: XCTestCase {
     }
 
     /// Feeds samples one by one, pairing each event with its sample time.
-    private func run(_ engine: RunEngine, _ samples: [RunSample])
+    private func run(_ engine: RunEngine, _ samples: [RunEngineSample])
         -> [(TimeInterval, RunEvent)]
     {
         samples.flatMap { sample in

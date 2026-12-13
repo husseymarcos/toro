@@ -154,14 +154,14 @@ final class ModelMappingTests: XCTestCase {
         let context = try makeContext()
         let stepDTO = try FixtureLoader.decode(
             EnduranceStepDTO.self, "getEnduranceStep_response200")
-        context.insert(EnduranceStep(dto: stepDTO))
+        context.insert(EnduranceStepRecord(dto: stepDTO))
         let legDTO = try FixtureLoader.decode(BrickLegDTO.self, "getBrickLeg_response200")
         context.insert(BrickLeg(dto: legDTO))
         let setDTO = try FixtureLoader.decode(WorkoutSetDTO.self, "getWorkoutSet_response200")
         context.insert(WorkoutSet(dto: setDTO))
         try context.save()
 
-        let step = try XCTUnwrap(try context.fetch(FetchDescriptor<EnduranceStep>()).first)
+        let step = try XCTUnwrap(try context.fetch(FetchDescriptor<EnduranceStepRecord>()).first)
         XCTAssertEqual(step.dto.paceMinSecKm, 240)
         XCTAssertEqual(step.dto.workoutId, stepDTO.workoutId)
 
