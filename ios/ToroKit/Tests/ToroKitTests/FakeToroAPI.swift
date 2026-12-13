@@ -20,12 +20,16 @@ final class FakeToroAPI: ToroAPI, @unchecked Sendable {
     private var recordedUpserts: [RecordedCall] = []
     private var recordedDeletes: [RecordedCall] = []
     private var recordedChanges: [(path: String, since: Date?)] = []
+    private var recordedScreenshots: [UUID] = []
+    private var recordedOrder: [String] = []
     /// Server truth: resourcePath -> row id -> encoded DTO.
     private var store: [String: [UUID: Data]] = [:]
 
     /// FIFO failures thrown by the next upsert/delete calls.
     var upsertErrors: [ToroAPIError] = []
     var deleteErrors: [ToroAPIError] = []
+    /// FIFO failures thrown by the next screenshot uploads.
+    var screenshotErrors: [ToroAPIError] = []
     /// Failure thrown by `changes` for one resource path.
     var changesError: (path: String, error: ToroAPIError)?
 
@@ -39,6 +43,21 @@ final class FakeToroAPI: ToroAPI, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return recordedDeletes
+    }
+
+    /// Feedback ids whose screenshot upload was attempted, in order.
+    var screenshotUploads: [UUID] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recordedScreenshots
+    }
+
+    /// Cross-operation call order (`upsert:<path>`, `screenshot`),
+    /// so tests can prove a screenshot follows its item's upsert.
+    var callOrder: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recordedOrder
     }
 
     func changesSince(path: String) -> [Date?] {
@@ -83,7 +102,16 @@ final class FakeToroAPI: ToroAPI, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         recordedUpserts.append(call)
+        recordedOrder.append("upsert:\(call.path)")
         return upsertErrors.isEmpty ? nil : upsertErrors.removeFirst()
+    }
+
+    private func popScreenshotError(_ id: UUID) -> ToroAPIError? {
+        lock.lock()
+        defer { lock.unlock() }
+        recordedScreenshots.append(id)
+        recordedOrder.append("screenshot")
+        return screenshotErrors.isEmpty ? nil : screenshotErrors.removeFirst()
     }
 
     private func popDeleteError(_ call: RecordedCall) -> ToroAPIError? {
@@ -185,7 +213,16 @@ final class FakeToroAPI: ToroAPI, @unchecked Sendable {
     func uploadFeedbackScreenshot(
         id: UUID, imageData: Data, filename: String
     ) async throws -> FeedbackItemDTO {
-        throw ToroAPIError.invalidResponse
+        if let error = popScreenshotError(id) {
+            throw error
+        }
+        guard var row = serverRow(FeedbackItemDTO.self, id: id) else {
+            throw ToroAPIError.notFound
+        }
+        row.screenshotPath = "feedback/\(id.uuidString.lowercased())/screenshot.jpg"
+        let data = try ToroJSONCoding.makeEncoder().encode(row)
+        storeData(path: FeedbackItemDTO.resourcePath, id: id, data: data)
+        return row
     }
 
     func progressionSuggestion(exerciseId: UUID) async throws -> ProgressionSuggestionDTO {

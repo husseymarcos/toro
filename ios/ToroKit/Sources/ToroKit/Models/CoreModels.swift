@@ -377,6 +377,14 @@ public final class FeedbackItem {
     /// JSON-encoded `[String: JSONValue]` capture context.
     public var contextData: Data?
     public var screenshotPath: String?
+    /// Local-only screenshot bytes waiting to be uploaded after this
+    /// item's upsert lands (issue #53). Never sent in the upsert
+    /// payload; the sync engine uploads it via
+    /// `POST /api/feedback-items/{id}/screenshot`, stores the
+    /// returned `screenshotPath`, and clears this. Keeping the bytes
+    /// on the row makes offline capture atomic with the item: the
+    /// screenshot syncs later exactly when the item does.
+    public var screenshotData: Data?
     public var status: FeedbackStatus
     public var githubIssueUrl: String?
     public var createdAt: Date
@@ -387,7 +395,8 @@ public final class FeedbackItem {
     public init(
         id: UUID, category: FeedbackCategory, message: String,
         screenName: String? = nil, contextData: Data? = nil,
-        screenshotPath: String? = nil, status: FeedbackStatus,
+        screenshotPath: String? = nil, screenshotData: Data? = nil,
+        status: FeedbackStatus,
         githubIssueUrl: String? = nil,
         createdAt: Date? = nil, updatedAt: Date? = nil, deletedAt: Date? = nil,
         clientUpdatedAt: Date
@@ -398,6 +407,7 @@ public final class FeedbackItem {
         self.screenName = screenName
         self.contextData = contextData
         self.screenshotPath = screenshotPath
+        self.screenshotData = screenshotData
         self.status = status
         self.githubIssueUrl = githubIssueUrl
         self.createdAt = createdAt ?? clientUpdatedAt

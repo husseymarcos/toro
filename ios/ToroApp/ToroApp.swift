@@ -6,6 +6,9 @@ import ToroKit
 struct ToroApp: App {
     @StateObject private var settingsStore = ServerSettingsStore()
     @State private var syncEngine: SyncEngine
+    // Screens register their name (and active workout) here so a
+    // feedback report captures where it was written (#53).
+    @State private var feedbackContext: FeedbackContext
     let modelContainer: ModelContainer
 
     init() {
@@ -30,6 +33,7 @@ struct ToroApp: App {
             apiProvider: { (try? store.makeClient()) ?? nil }
         )
         _syncEngine = State(initialValue: engine)
+        _feedbackContext = State(initialValue: FeedbackContext())
 
         // BGTaskScheduler requires registration before launch
         // completes; App.init is that point.
@@ -44,6 +48,7 @@ struct ToroApp: App {
                 .environmentObject(settingsStore)
                 .preferredColorScheme(.dark)
                 .environment(syncEngine)
+                .environment(feedbackContext)
         }
         .modelContainer(modelContainer)
     }

@@ -31,11 +31,12 @@ public enum SyncBackoff {
 /// via `enqueue(_:)` / `enqueueDelete(_:id:clientUpdatedAt:)` and
 /// survive app termination. `syncNow()` replays pending entries in
 /// enqueue order as idempotent PUT upserts (soft deletes as DELETEs)
-/// with exponential backoff between retries, then pulls per-resource
-/// deltas with `updated_since` cursors and merges last-write-wins on
-/// `clientUpdatedAt`. Duplicate pushes are harmless because PUT
-/// upserts are idempotent and the server applies the same
-/// strictly-newer rule as the client merge.
+/// with exponential backoff between retries, uploads any pending
+/// feedback screenshots now that their items have landed, then pulls
+/// per-resource deltas with `updated_since` cursors and merges
+/// last-write-wins on `clientUpdatedAt`. Duplicate pushes are
+/// harmless because PUT upserts are idempotent and the server applies
+/// the same strictly-newer rule as the client merge.
 ///
 /// Triggers: callers invoke `syncNow()` on app foreground and from
 /// `BGAppRefreshTask`; `start()` additionally syncs whenever
@@ -246,6 +247,10 @@ public final class SyncEngine {
 
         status = .syncing
         var firstError = await pushAll(api)
+        let screenshotError = await uploadPendingFeedbackScreenshots(api)
+        if firstError == nil {
+            firstError = screenshotError
+        }
         let pullError = await pullAll(api)
         if firstError == nil {
             firstError = pullError
@@ -437,6 +442,97 @@ public final class SyncEngine {
             guard let self, !Task.isCancelled else { return }
             await self.syncNowInternal(fromAutoRetry: true)
             self.retryTask = nil
+        }
+    }
+
+    // MARK: - Feedback screenshots
+
+    /// Uploads screenshots captured with a feedback item (issue #53).
+    ///
+    /// Runs after the outbox push, so an item submitted offline is
+    /// upserted first and its screenshot follows in the same sync.
+    /// An item whose upsert is still queued (or dead-lettered) keeps
+    /// its local bytes and uploads in a later sync once the item has
+    /// landed. A successful upload merges the server echo (which
+    /// carries the stored `screenshot_path`) and clears the local
+    /// bytes. Permanent rejections (404/4xx) also clear the bytes —
+    /// like a dead-lettered outbox entry, they can never succeed —
+    /// while retryable failures keep the bytes, stop the remaining
+    /// uploads to preserve order, and surface through `status`. The
+    /// next foreground or connectivity-regained sync retries.
+    private func uploadPendingFeedbackScreenshots(
+        _ api: any ToroAPI
+    ) async -> String? {
+        let listing = ModelContext(container)
+        let pending = ((try? listing.fetch(FetchDescriptor<FeedbackItem>())) ?? [])
+            .filter { $0.screenshotData != nil && $0.deletedAt == nil }
+            .sorted { $0.createdAt < $1.createdAt }
+        guard !pending.isEmpty else { return nil }
+        // Snapshot ids and bytes up front; the await below must not
+        // hold onto a ModelContext-bound instance across suspension.
+        let uploads = pending.compactMap { item -> (id: UUID, data: Data)? in
+            item.screenshotData.map { (id: item.id, data: $0) }
+        }
+
+        var firstError: String?
+        for upload in uploads {
+            if Task.isCancelled { break }
+            let path = FeedbackItemDTO.resourcePath
+            let targetId = upload.id
+            let check = ModelContext(container)
+            let stillQueued = ((try? check.fetch(FetchDescriptor<OutboxEntry>(
+                predicate: #Predicate {
+                    $0.resourcePath == path && $0.resourceId == targetId
+                }
+            ))) ?? []).first != nil
+            if stillQueued { continue }
+
+            do {
+                let echoed = try await api.uploadFeedbackScreenshot(
+                    id: upload.id, imageData: upload.data,
+                    filename: "screenshot.jpg"
+                )
+                let context = ModelContext(container)
+                if let item = fetchFeedbackItem(context, upload.id) {
+                    item.apply(dto: echoed)
+                    item.screenshotData = nil
+                    try? context.save()
+                }
+            } catch {
+                if error is CancellationError { break }
+                let message = (error as? ToroAPIError)?.message
+                    ?? error.localizedDescription
+                if firstError == nil { firstError = message }
+                switch error as? ToroAPIError {
+                case .notFound:
+                    clearScreenshotData(id: upload.id)
+                case let .apiError(statusCode, _) where (400..<500).contains(statusCode):
+                    clearScreenshotData(id: upload.id)
+                case .unauthorized, .invalidBaseURL:
+                    return firstError
+                default:
+                    return firstError
+                }
+            }
+        }
+        return firstError
+    }
+
+    private func fetchFeedbackItem(
+        _ context: ModelContext, _ id: UUID
+    ) -> FeedbackItem? {
+        let descriptor = FetchDescriptor<FeedbackItem>(
+            predicate: #Predicate { $0.id == id })
+        return (try? context.fetch(descriptor))?.first
+    }
+
+    /// Drops local screenshot bytes that can never upload (the item
+    /// is gone or was permanently rejected server-side).
+    private func clearScreenshotData(id: UUID) {
+        let context = ModelContext(container)
+        if let item = fetchFeedbackItem(context, id) {
+            item.screenshotData = nil
+            try? context.save()
         }
     }
 
