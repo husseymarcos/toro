@@ -70,6 +70,34 @@ and exercise the client through a `URLProtocol` stub.
 re-instantiation on a file-backed store, duplicate pushes are
 harmless, and newer rows win last-write-wins in both directions.
 
+## Active workout logger (#33)
+
+The Today tab starts a planned lift workout, starts an empty one, or
+resumes the active one (a planned lift with `startedAt` set and no
+`endedAt` — there is no in-progress status in the contract, so
+killing the app mid-workout resumes the same on-disk rows).
+
+- `ToroKit/WorkoutLogging.swift` — pure rules: previous-performance
+  lookup (last completed session's completed sets per exercise),
+  active-workout detection, start/finish transitions, and the set
+  table's display strings. The schema has no target-weight field, so
+  the target column shows the planned reps range and RIR with the
+  previous weight as the suggested load.
+- `ToroKit/WorkoutLogger.swift` — the mutations behind the screen.
+  Each one saves the caller's `ModelContext` and snapshots the
+  workout DTO into the outbox, so a full workout logs in airplane
+  mode and syncs later. Adding an exercise seeds its sets from the
+  last session (type, weight, reps per position).
+- `ToroApp/WorkoutLoggerView.swift` + `ExercisePickerView.swift` —
+  the set table (previous / target / kg / reps / RIR, set-type menu,
+  one-tap done, add/remove set and exercise, finish). All numbers
+  use monospaced digits and every control is at least 44pt tall.
+
+`WorkoutLoggerTests` cover previous lookup, start/finish, the
+offline-then-sync flow, kill-and-resume on a file-backed store, and
+set/exercise reindexing; `ToroAppUITests.testWorkoutLoggerFlow…`
+drives the screen end to end with screenshots.
+
 ## Prerequisites
 
 - Xcode 16 or newer with an iOS 18 simulator runtime

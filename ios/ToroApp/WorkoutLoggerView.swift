@@ -1,0 +1,552 @@
+import SwiftData
+import SwiftUI
+import ToroKit
+
+/// Active workout logger (#33): per exercise, a set table with
+/// previous performance, target, and actual inputs. Marking a set
+/// done, changing a type, or editing a number saves on the phone
+/// first and queues the workout in the sync outbox (via
+/// `WorkoutLogger`), so the whole workout works in airplane mode.
+/// Closing without finishing leaves the workout active for resume.
+struct WorkoutLoggerView: View {
+    let workoutId: UUID
+    var logger: WorkoutLogger
+
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.dismiss) private var dismiss
+    @Query private var workouts: [Workout]
+    @Query private var allWorkouts: [Workout]
+    @Query(sort: \Exercise.name) private var exercises: [Exercise]
+    @State private var showingPicker = false
+    @State private var showingDiscardConfirm = false
+    @State private var errorMessage: String?
+
+    init(workoutId: UUID, logger: WorkoutLogger) {
+        self.workoutId = workoutId
+        self.logger = logger
+        _workouts = Query(
+            filter: #Predicate<Workout> { $0.id == workoutId })
+    }
+
+    private var workout: Workout? {
+        workouts.first { $0.deletedAt == nil }
+    }
+
+    private var exerciseNameById: [UUID: Exercise] {
+        Dictionary(
+            exercises.filter { $0.deletedAt == nil }.map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first })
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let workout {
+                    loggerContent(workout)
+                } else {
+                    ToroEmptyState(
+                        systemImage: "figure.strengthtraining.traditional",
+                        title: "Workout not found",
+                        message: "This workout may have been discarded or synced away."
+                    )
+                    .padding(16)
+                }
+            }
+            .background(Color.canvas)
+            .navigationTitle(workout?.title ?? "Workout")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Close") { dismiss() }
+                }
+                if let workout, WorkoutLogger.isActive(workout) {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button(role: .destructive) {
+                                showingDiscardConfirm = true
+                            } label: {
+                                Label("Discard workout", systemImage: "trash")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .accessibilityLabel("Workout options")
+                    }
+                }
+            }
+            .confirmationDialog(
+                "Discard this workout?",
+                isPresented: $showingDiscardConfirm,
+                titleVisibility: .visible
+            ) {
+                Button("Discard workout", role: .destructive) {
+                    discard()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Sets logged so far will be removed. This cannot be undone.")
+            }
+            .alert("Could not save", isPresented: errorAlertBinding) {
+                Button("OK", role: .cancel) { errorMessage = nil }
+            } message: {
+                Text(errorMessage ?? "")
+            }
+            .sheet(isPresented: $showingPicker) {
+                if let workout {
+                    ExercisePickerView(workout: workout, logger: logger)
+                }
+            }
+        }
+    }
+
+    private var errorAlertBinding: Binding<Bool> {
+        Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } })
+    }
+
+    // MARK: - Content
+
+    private func loggerContent(_ workout: Workout) -> some View {
+        let orderedExercises = (workout.workoutExercises ?? [])
+            .filter { $0.deletedAt == nil }
+            .sorted { $0.orderIndex < $1.orderIndex }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if let startedAt = workout.startedAt {
+                    TimelineView(.periodic(from: startedAt, by: 20)) { timeline in
+                        Text("Started \(startedAt, format: .dateTime.hour().minute()) · \(elapsedText(from: startedAt, to: timeline.date)) elapsed")
+                            .font(.toroCaption())
+                            .foregroundStyle(Color.muted)
+                    }
+                }
+
+                if orderedExercises.isEmpty {
+                    ToroEmptyState(
+                        systemImage: "figure.strengthtraining.traditional",
+                        title: "No exercises yet",
+                        message: "Add your first exercise to start logging sets."
+                    )
+                }
+
+                ForEach(orderedExercises) { workoutExercise in
+                    exerciseSection(workoutExercise, in: workout)
+                }
+
+                Button {
+                    showingPicker = true
+                } label: {
+                    Label("Add exercise", systemImage: "plus")
+                        .font(.toroHeading())
+                        .foregroundStyle(Color.fg)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .frame(minHeight: 44)
+                        .background(Color.surface, in: Capsule())
+                        .overlay { Capsule().strokeBorder(Color.line, lineWidth: 1) }
+                }
+                .accessibilityIdentifier("add-exercise-button")
+
+                Text("Saves on this phone first; syncs when you are back online.")
+                    .font(.toroCaption())
+                    .foregroundStyle(Color.muted)
+                    .frame(maxWidth: .infinity, alignment: .center)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .safeAreaInset(edge: .bottom) {
+            ToroPrimaryButton(title: "Finish workout") {
+                finish(workout)
+            }
+            .padding(16)
+            .background(Color.canvas)
+        }
+    }
+
+    private func exerciseSection(
+        _ workoutExercise: WorkoutExercise, in workout: Workout
+    ) -> some View {
+        let exercise = exerciseNameById[workoutExercise.exerciseId]
+        let previous = WorkoutLogging.previousSets(
+            exerciseId: workoutExercise.exerciseId,
+            excludingWorkoutId: workout.id,
+            workouts: allWorkouts.map { $0.dto })
+        let sets = (workoutExercise.workoutSets ?? [])
+            .filter { $0.deletedAt == nil }
+            .sorted { $0.setIndex < $1.setIndex }
+        return ToroCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(exercise?.name ?? "Exercise")
+                            .font(.toroHeading())
+                            .foregroundStyle(Color.fg)
+                        Text(headerCaption(
+                            exercise: workoutExercise, libraryExercise: exercise,
+                            previous: previous))
+                        .font(.toroCaption())
+                        .foregroundStyle(Color.muted)
+                    }
+                    Spacer()
+                    Button(role: .destructive) {
+                        perform { try logger.removeExercise(workoutExercise, in: modelContext) }
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 16, weight: .medium))
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel(
+                        "Remove \(exercise?.name ?? "exercise") from workout")
+                }
+
+                ForEach(sets) { set in
+                    SetRowView(
+                        set: set,
+                        previous: previous.first { $0.setIndex == set.setIndex },
+                        targetSummary: WorkoutLogging.targetSummary(
+                            exercise: workoutExercise.dto,
+                            previousWeightKg: previous
+                                .first { $0.setIndex == set.setIndex }?.weightKg),
+                        logger: logger,
+                        onError: { errorMessage = $0 })
+                }
+
+                Button {
+                    perform { _ = try logger.addSet(to: workoutExercise, in: modelContext) }
+                } label: {
+                    Label("Add set", systemImage: "plus")
+                        .font(.toroBody())
+                        .foregroundStyle(Color.fg)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .frame(minHeight: 44)
+                        .background(Color.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.line, lineWidth: 1)
+                        }
+                }
+                .accessibilityLabel("Add set to \(exercise?.name ?? "exercise")")
+            }
+        }
+    }
+
+    private func headerCaption(
+        exercise workoutExercise: WorkoutExercise,
+        libraryExercise: Exercise?, previous: [PreviousSet]
+    ) -> String {
+        var parts: [String] = []
+        if let targetSets = workoutExercise.targetSets {
+            parts.append("\(targetSets) sets")
+        }
+        let target = WorkoutLogging.targetSummary(
+            exercise: workoutExercise.dto,
+            previousWeightKg: previous.first?.weightKg)
+        if target != "—" {
+            parts.append(target)
+        }
+        if parts.isEmpty, let libraryExercise {
+            parts.append(libraryExercise.primaryMuscle)
+        }
+        return parts.isEmpty ? "Working sets" : parts.joined(separator: " · ")
+    }
+
+    // MARK: - Actions
+
+    private func finish(_ workout: Workout) {
+        do {
+            _ = try logger.finishWorkout(workout, in: modelContext)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func discard() {
+        guard let workout else { return }
+        do {
+            try logger.discardWorkout(workout, in: modelContext)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func perform(_ action: () throws -> Void) {
+        do {
+            try action()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func elapsedText(from start: Date, to now: Date) -> String {
+        let seconds = max(0, Int(now.timeIntervalSince(start)))
+        let hours = seconds / 3600
+        let minutes = (seconds % 3600) / 60
+        return hours > 0 ? "\(hours)h \(minutes)m" : "\(minutes)m"
+    }
+}
+
+/// One set row: number and type up top, previous/target hints, then
+/// the actual kg/reps/RIR inputs and the one-tap done check. Every
+/// control is at least 44pt tall for one-handed gym use, and all
+/// numbers render with monospaced digits (DESIGN.md).
+private struct SetRowView: View {
+    var set: WorkoutSet
+    var previous: PreviousSet?
+    var targetSummary: String
+    var logger: WorkoutLogger
+    var onError: (String) -> Void
+
+    @Environment(\.modelContext) private var modelContext
+    @State private var weightText: String
+    @State private var repsText: String
+    @State private var rirText: String
+    @FocusState private var focusedField: Field?
+
+    private enum Field: Hashable {
+        case weight, reps, rir
+    }
+
+    init(
+        set: WorkoutSet, previous: PreviousSet?, targetSummary: String,
+        logger: WorkoutLogger, onError: @escaping (String) -> Void
+    ) {
+        self.set = set
+        self.previous = previous
+        self.targetSummary = targetSummary
+        self.logger = logger
+        self.onError = onError
+        _weightText = State(initialValue: set.weightKg.map(WorkoutLogging.formatWeightKg) ?? "")
+        _repsText = State(initialValue: set.reps.map(String.init) ?? "")
+        _rirText = State(initialValue: set.rir.map(WorkoutLogging.formatRIR) ?? "")
+    }
+
+    private var isDone: Bool { self.set.completedAt != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text("\(set.setIndex + 1)")
+                    .font(.toroHeading())
+                    .monospacedDigit()
+                    .foregroundStyle(Color.fg)
+                    .frame(width: 36, alignment: .leading)
+
+                setTypeMenu
+
+                Spacer()
+
+                Button(role: .destructive) {
+                    perform { try logger.removeSet(set, in: modelContext) }
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 15, weight: .medium))
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Remove set \(set.setIndex + 1)")
+
+                Button {
+                    perform { try logger.toggleDone(set, in: modelContext) }
+                } label: {
+                    Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 28, weight: .medium))
+                        .foregroundStyle(isDone ? Color.ok : Color.muted)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(isDone ? "Undo set done" : "Mark set done")
+                .accessibilityValue("Set \(set.setIndex + 1)")
+            }
+
+            HStack(alignment: .top, spacing: 12) {
+                hintCell(
+                    label: "Previous",
+                    value: WorkoutLogging.previousSummary(
+                        weightKg: previous?.weightKg, reps: previous?.reps))
+                hintCell(label: "Target", value: targetSummary)
+            }
+
+            HStack(spacing: 8) {
+                numberField(
+                    label: "KG", text: $weightText, keyboard: .decimalPad,
+                    field: .weight, identifier: "set-weight-field")
+                numberField(
+                    label: "REPS", text: $repsText, keyboard: .numberPad,
+                    field: .reps, identifier: "set-reps-field")
+                numberField(
+                    label: "RIR", text: $rirText, keyboard: .decimalPad,
+                    field: .rir, identifier: "set-rir-field")
+            }
+        }
+        .padding(10)
+        .background(
+            isDone ? Color.raised : Color.clear,
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .onChange(of: weightText) { _, newValue in commitWeight(newValue) }
+        .onChange(of: repsText) { _, newValue in commitReps(newValue) }
+        .onChange(of: rirText) { _, newValue in commitRIR(newValue) }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { focusedField = nil }
+            }
+        }
+    }
+
+    private var setTypeMenu: some View {
+        Menu {
+            ForEach(SetType.allCases, id: \.self) { type in
+                Button {
+                    perform { try logger.setType(type, on: set, in: modelContext) }
+                } label: {
+                    if type == set.setType {
+                        Label(type.label, systemImage: "checkmark")
+                    } else {
+                        Text(type.label)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(set.setType.shortLabel)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .font(.toroCaption())
+            .foregroundStyle(Color.fg)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(Color.raised, in: Capsule())
+            .overlay { Capsule().strokeBorder(Color.line, lineWidth: 1) }
+        }
+        .accessibilityLabel("Set type, \(set.setType.label)")
+    }
+
+    private func hintCell(label: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label.uppercased())
+                .font(.toroLabel())
+                .foregroundStyle(Color.muted)
+            Text(value)
+                .font(.toroBody())
+                .monospacedDigit()
+                .foregroundStyle(value == "—" ? Color.subtle : Color.fg)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func numberField(
+        label: String, text: Binding<String>, keyboard: UIKeyboardType,
+        field: Field, identifier: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.toroLabel())
+                .foregroundStyle(Color.muted)
+            TextField("", text: text)
+                .keyboardType(keyboard)
+                .multilineTextAlignment(.center)
+                .font(.toroBody())
+                .monospacedDigit()
+                .foregroundStyle(Color.fg)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 44)
+                .background(Color.canvas, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.line, lineWidth: 1)
+                }
+                .focused($focusedField, equals: field)
+                .accessibilityLabel(label == "KG" ? "Weight in kilograms" : label.capitalized)
+                .accessibilityIdentifier(identifier)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - Commits (parse tolerantly; invalid input stays uncommitted)
+
+    private func commitWeight(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespaces)
+        if text.isEmpty {
+            if set.weightKg != nil {
+                perform { try logger.setWeight(nil, on: set, in: modelContext) }
+            }
+        } else if let value = Double(text.replacingOccurrences(of: ",", with: ".")),
+                  value != set.weightKg {
+            perform { try logger.setWeight(value, on: set, in: modelContext) }
+        }
+    }
+
+    private func commitReps(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespaces)
+        if text.isEmpty {
+            if set.reps != nil {
+                perform { try logger.setReps(nil, on: set, in: modelContext) }
+            }
+        } else if let value = Int(text), value != set.reps {
+            perform { try logger.setReps(value, on: set, in: modelContext) }
+        }
+    }
+
+    private func commitRIR(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespaces)
+        if text.isEmpty {
+            if set.rir != nil {
+                perform { try logger.setRIR(nil, on: set, in: modelContext) }
+            }
+        } else if let value = Double(text.replacingOccurrences(of: ",", with: ".")),
+                  value != set.rir {
+            perform { try logger.setRIR(value, on: set, in: modelContext) }
+        }
+    }
+
+    private func perform(_ action: () throws -> Void) {
+        do {
+            try action()
+        } catch {
+            onError(error.localizedDescription)
+        }
+    }
+}
+
+#Preview {
+    let container = try! ToroSchema.makeContainer(inMemory: true) // swiftlint:disable:this force_try
+    let context = ModelContext(container)
+    let exerciseId = UUID()
+    context.insert(Exercise(
+        id: exerciseId, name: "Bench Press", primaryMuscle: "Chest",
+        isCustom: false, clientUpdatedAt: .now))
+    let previousId = UUID()
+    let previousExerciseId = UUID()
+    let previousWorkout = Workout(
+        id: previousId, discipline: .lift, title: "Upper",
+        status: .completed, startedAt: .now.addingTimeInterval(-3600),
+        endedAt: .now.addingTimeInterval(-2400),
+        clientUpdatedAt: .now)
+    let previousExercise = WorkoutExercise(
+        id: previousExerciseId, workoutId: previousId, exerciseId: exerciseId,
+        orderIndex: 0, targetRepMin: 6, targetRepMax: 8, targetRir: 2,
+        clientUpdatedAt: .now)
+    previousExercise.workout = previousWorkout
+    let previousSet = WorkoutSet(
+        id: UUID(), workoutExerciseId: previousExerciseId, setIndex: 0,
+        setType: .working, weightKg: 60, reps: 8, rir: 2,
+        completedAt: .now.addingTimeInterval(-3000), clientUpdatedAt: .now)
+    previousSet.workoutExercise = previousExercise
+    previousExercise.workoutSets = [previousSet]
+    previousWorkout.workoutExercises = [previousExercise]
+    context.insert(previousWorkout)
+    context.insert(previousExercise)
+    context.insert(previousSet)
+
+    let logger = WorkoutLogger()
+    let workout = try! logger.startEmptyWorkout(in: context) // swiftlint:disable:this force_try
+    let exercise = try! context.fetch(FetchDescriptor<Exercise>()).first! // swiftlint:disable:this force_unwrapping
+    _ = try! logger.addExercise(exercise, to: workout, in: context) // swiftlint:disable:this force_try
+
+    return WorkoutLoggerView(workoutId: workout.id, logger: logger)
+        .environment(\.colorScheme, .dark)
+        .modelContainer(container)
+}

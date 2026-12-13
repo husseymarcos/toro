@@ -124,6 +124,103 @@ final class ToroAppUITests: XCTestCase {
     // `presentFeedback()` path this test proves; shake delivery
     // itself is the first-responder `motionEnded` in
     // ShakeDetector.swift.
+    ///
+    /// Drives the active workout logger (#33) end to end: start an
+    /// empty workout from Today (or resume the one a previous run
+    /// left active), add a custom exercise, log the first set by
+    /// typing weight and reps and tapping done, then finish. Each
+    /// stage attaches a keepAlways screenshot as PR evidence.
+    func testWorkoutLoggerFlowCapturesScreenshots() {
+        let app = XCUIApplication()
+        app.launch()
+
+        let resume = app.buttons["resume-workout-button"]
+        let startEmpty = app.buttons["start-empty-workout-button"]
+        if resume.waitForExistence(timeout: 8), resume.isHittable || scrollsToHittable(app, resume) {
+            resume.tap()
+        } else {
+            XCTAssertTrue(startEmpty.waitForExistence(timeout: 10))
+            XCTAssertTrue(scrollsToHittable(app, startEmpty))
+            startEmpty.tap()
+        }
+
+        let addExercise = app.buttons["add-exercise-button"]
+        XCTAssertTrue(addExercise.waitForExistence(timeout: 10))
+        capture(app, named: "workout-empty")
+
+        addExercise.tap()
+        let nameField = app.textFields["custom-exercise-name"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 10))
+        nameField.tap()
+        nameField.typeText("Bench Press")
+        tapKeyboardDone(app)
+        let create = app.buttons["create-custom-exercise-button"]
+        XCTAssertTrue(create.waitForExistence(timeout: 10))
+        XCTAssertTrue(scrollsToHittable(app, create))
+        create.tap()
+
+        let weightField = app.textFields["set-weight-field"].firstMatch
+        XCTAssertTrue(weightField.waitForExistence(timeout: 10))
+        capture(app, named: "workout-sets")
+
+        weightField.tap()
+        weightField.typeText("60")
+        tapKeyboardDone(app)
+        let repsField = app.textFields["set-reps-field"].firstMatch
+        XCTAssertTrue(repsField.waitForExistence(timeout: 5))
+        repsField.tap()
+        repsField.typeText("8")
+        tapKeyboardDone(app)
+
+        let done = app.buttons["Mark set done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        XCTAssertTrue(scrollsToHittable(app, done))
+        done.tap()
+        XCTAssertTrue(
+            app.buttons["Undo set done"].firstMatch
+                .waitForExistence(timeout: 10),
+            "Tapping done must mark the set complete")
+        capture(app, named: "workout-logged")
+
+        let finish = app.buttons["Finish workout"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 10))
+        finish.tap()
+        XCTAssertTrue(
+            app.buttons["start-empty-workout-button"]
+                .waitForExistence(timeout: 10),
+            "Finishing must return to Today with no active workout")
+    }
+
+    /// Swipes the frontmost scroll view up until the element is
+    /// hittable (Today's start button sits below the recorder card).
+    private func scrollsToHittable(
+        _ app: XCUIApplication, _ element: XCUIElement
+    ) -> Bool {
+        for _ in 0..<8 {
+            if element.isHittable { return true }
+            app.swipeUp()
+        }
+        return element.isHittable
+    }
+
+    /// Taps the keyboard accessory Done button added by the logger
+    /// and picker fields. Every set row contributes one (only the
+    /// focused row's is hittable), so tap the first hittable match.
+    private func tapKeyboardDone(_ app: XCUIApplication) {
+        let toolbarDones = app.toolbars.buttons.matching(identifier: "Done")
+        if toolbarDones.firstMatch.waitForExistence(timeout: 3) {
+            for candidate in toolbarDones.allElementsBoundByIndex
+            where candidate.isHittable {
+                candidate.tap()
+                return
+            }
+            return
+        }
+        let buttonDone = app.buttons.matching(identifier: "Done").firstMatch
+        if buttonDone.exists {
+            buttonDone.tap()
+        }
+    }
 
     /// #44: with the demo run seeded, walk Plan → run detail →
     /// builder and attach one keepAlways screenshot per screen.

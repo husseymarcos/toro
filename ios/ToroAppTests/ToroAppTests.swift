@@ -27,6 +27,11 @@ final class ToroAppTests: XCTestCase {
         _ = SettingsTabView()
     }
 
+    @MainActor
+    func testWorkoutLoggerBuilds() {
+        _ = WorkoutLoggerView(workoutId: UUID(), logger: WorkoutLogger())
+    }
+
     func testThemeComponentsBuild() {
         _ = ToroCard { Text("Card") }
         _ = ToroPrimaryButton(title: "Log a workout") {}
