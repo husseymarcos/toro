@@ -80,6 +80,23 @@ public final class RunEngine {
         rollingPace()
     }
 
+    /// Progress through the current step at the latest sample, in the
+    /// step's target unit (seconds for time steps, metres for distance
+    /// steps). Nil before the first sample and after the workout
+    /// finishes.
+    public var currentStepProgress: Double? {
+        guard let step = currentStep, let lastSample else { return nil }
+        return progress(of: step, at: lastSample)
+    }
+
+    /// Target minus progress for the current step at the latest
+    /// sample, never negative. Nil exactly when `currentStepProgress`
+    /// is nil.
+    public var currentStepRemaining: Double? {
+        guard let step = currentStep, let progress = currentStepProgress else { return nil }
+        return max(0, step.targetValue - progress)
+    }
+
     /// Ingests one sample and returns the events it triggered, splits
     /// first, then step transitions, ending-soon, and pace drift.
     public func ingest(_ sample: RunEngineSample) -> [RunEvent] {

@@ -70,6 +70,9 @@ targets:
       - path: ToroWidgets
         excludes:
           - Info.plist
+      # Same generated Obsidian Ember tokens as the app target,
+      # referenced in place from design/generated/ToroTokens.swift.
+      - path: ../design/generated/ToroTokens.swift
     info:
       path: ToroWidgets/Info.plist
       properties:

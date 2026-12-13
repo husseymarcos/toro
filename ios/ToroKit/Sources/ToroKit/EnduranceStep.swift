@@ -5,7 +5,7 @@ import Foundation
 /// steady, or cooldown block with a time or distance target and an
 /// optional target pace range.
 public struct EnduranceStep: Equatable, Sendable {
-    public enum StepType: String, Equatable, Sendable {
+    public enum StepType: String, Codable, Equatable, Hashable, Sendable {
         case warmup
         case interval
         case recovery
@@ -13,7 +13,7 @@ public struct EnduranceStep: Equatable, Sendable {
         case cooldown
     }
 
-    public enum TargetType: String, Equatable, Sendable {
+    public enum TargetType: String, Codable, Equatable, Hashable, Sendable {
         case time
         case distance
     }
