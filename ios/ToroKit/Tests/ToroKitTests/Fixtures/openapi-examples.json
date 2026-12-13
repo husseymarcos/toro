@@ -1,0 +1,2529 @@
+{
+ "deleteBrickLeg_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": "2026-12-09T10:00:00Z",
+  "discipline": "run",
+  "id": "d2222222-2222-4222-8222-222222222222",
+  "leg_index": 1,
+  "transition_time_sec": 120,
+  "updated_at": "2026-12-09T10:00:00Z",
+  "workout_id": "66666666-6666-4666-8666-666666666666"
+ },
+ "deleteEnduranceStep_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": "2026-12-09T10:00:00Z",
+  "hr_zone": null,
+  "id": "c2222222-2222-4222-8222-222222222222",
+  "pace_max_sec_km": 255,
+  "pace_min_sec_km": 240,
+  "step_index": 1,
+  "step_type": "interval",
+  "target_type": "distance",
+  "target_value": 1000,
+  "updated_at": "2026-12-09T10:00:00Z",
+  "workout_id": "55555555-5555-4555-8555-555555555555"
+ },
+ "deleteEnduranceTelemetry_response200": {
+  "avg_hr": 152,
+  "avg_pace_sec_km": 312,
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": "2026-12-09T10:00:00Z",
+  "distance_m": 10042.0,
+  "elevation_gain_m": 85,
+  "id": "e1111111-1111-4111-8111-111111111111",
+  "route_polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`X",
+  "splits": [
+   {
+    "avg_hr": 158,
+    "avg_pace_sec_km": 250,
+    "distance_m": 1000,
+    "duration_sec": 250,
+    "index": 0
+   },
+   {
+    "avg_hr": 161,
+    "avg_pace_sec_km": 253,
+    "distance_m": 1000,
+    "duration_sec": 253,
+    "index": 1
+   }
+  ],
+  "updated_at": "2026-12-09T10:00:00Z",
+  "workout_id": "55555555-5555-4555-8555-555555555555"
+ },
+ "deleteExercise_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "cue_notes": "Retract scapulae, feet planted.",
+  "deleted_at": "2026-12-09T10:00:00Z",
+  "equipment": "Barbell",
+  "id": "44444444-4444-4444-8444-444444444444",
+  "is_custom": false,
+  "name": "Bench Press",
+  "primary_muscle": "Chest",
+  "secondary_muscles": [
+   "Triceps",
+   "Anterior Deltoid"
+  ],
+  "updated_at": "2026-12-09T10:00:00Z",
+  "video_url": null
+ },
+ "deleteFeedbackItem_response200": {
+  "category": "ux",
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "context": {
+   "active_workout_id": "33333333-3333-4333-8333-333333333333",
+   "app_version": "0.1.0",
+   "device": "iPhone 17 Pro"
+  },
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": "2026-12-09T10:00:00Z",
+  "github_issue_url": null,
+  "id": "f2222222-2222-4222-8222-222222222222",
+  "message": "Rest timer does not show remaining seconds on the lock screen.",
+  "screen_name": "ActiveWorkout",
+  "screenshot_path": null,
+  "status": "open",
+  "updated_at": "2026-12-09T10:00:00Z"
+ },
+ "deleteGymProfile_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": "2026-12-09T10:00:00Z",
+  "equipment": [
+   "barbell",
+   "dumbbell",
+   "cable",
+   "machine"
+  ],
+  "id": "d1111111-1111-4111-8111-111111111111",
+  "name": "Commercial Gym",
+  "updated_at": "2026-12-09T10:00:00Z"
+ },
+ "deleteReadinessCheckin_response200": {
+  "bodyweight_kg": 78.4,
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "date": "2026-12-09",
+  "deleted_at": "2026-12-09T10:00:00Z",
+  "energy_1_5": 4,
+  "id": "f1111111-1111-4111-8111-111111111111",
+  "notes": "Legs still heavy from Sunday.",
+  "sleep_hours": 7.5,
+  "soreness_1_5": 3,
+  "updated_at": "2026-12-09T10:00:00Z"
+ },
+ "deleteShoe_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": "2026-12-09T10:00:00Z",
+  "id": "77777777-7777-4777-8777-777777777777",
+  "name": "Nike Pegasus 41",
+  "retired_at": null,
+  "start_km": 0,
+  "total_km": 0,
+  "updated_at": "2026-12-09T10:00:00Z"
+ },
+ "deleteTrainingBlock_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": "2026-12-09T10:00:00Z",
+  "discipline_focus": null,
+  "end_date": "2027-02-01",
+  "goal": "Aerobic base + strength maintenance into race season",
+  "id": "22222222-2222-4222-8222-222222222222",
+  "name": "Base Building — Hybrid",
+  "start_date": "2026-12-07",
+  "status": "active",
+  "updated_at": "2026-12-09T10:00:00Z"
+ },
+ "deleteWorkoutExercise_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": "2026-12-09T10:00:00Z",
+  "exercise_id": "44444444-4444-4444-8444-444444444444",
+  "id": "a1111111-1111-4111-8111-111111111111",
+  "order_index": 0,
+  "rest_sec": 180,
+  "superset_group": null,
+  "target_rep_max": 8,
+  "target_rep_min": 6,
+  "target_rir": 1,
+  "target_sets": 4,
+  "updated_at": "2026-12-09T10:00:00Z",
+  "workout_id": "33333333-3333-4333-8333-333333333333",
+  "workout_sets": [
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:10:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "id": "b1111111-1111-4111-8111-111111111111",
+    "reps": 10,
+    "rir": null,
+    "set_index": 0,
+    "set_type": "warmup",
+    "updated_at": "2026-12-09T09:31:00Z",
+    "weight_kg": 20,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:15:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "id": "b2222222-2222-4222-8222-222222222222",
+    "reps": 8,
+    "rir": 2,
+    "set_index": 1,
+    "set_type": "working",
+    "updated_at": "2026-12-09T09:31:00Z",
+    "weight_kg": 60,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:20:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "id": "b3333333-3333-4333-8333-333333333333",
+    "reps": 8,
+    "rir": 1,
+    "set_index": 2,
+    "set_type": "working",
+    "updated_at": "2026-12-09T09:31:00Z",
+    "weight_kg": 60,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:25:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "id": "b4444444-4444-4444-8444-444444444444",
+    "reps": 6,
+    "rir": 0,
+    "set_index": 3,
+    "set_type": "working",
+    "updated_at": "2026-12-09T09:31:00Z",
+    "weight_kg": 62.5,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   }
+  ]
+ },
+ "deleteWorkoutSet_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "completed_at": "2026-12-09T08:15:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": "2026-12-09T10:00:00Z",
+  "id": "b2222222-2222-4222-8222-222222222222",
+  "reps": 8,
+  "rir": 2,
+  "set_index": 1,
+  "set_type": "working",
+  "updated_at": "2026-12-09T10:00:00Z",
+  "weight_kg": 60,
+  "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+ },
+ "deleteWorkout_response200": {
+  "block_id": "22222222-2222-4222-8222-222222222222",
+  "brick_legs": [],
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": "2026-12-09T10:00:00Z",
+  "discipline": "lift",
+  "duration_sec": 3600,
+  "ended_at": "2026-12-09T09:05:00Z",
+  "endurance_steps": [],
+  "external_id": null,
+  "external_source": null,
+  "id": "33333333-3333-4333-8333-333333333333",
+  "notes": "Felt strong; bench top set moved well.",
+  "rpe": 8,
+  "scheduled_date": "2026-12-09",
+  "shoe_id": null,
+  "started_at": "2026-12-09T08:05:00Z",
+  "status": "completed",
+  "title": "Upper Body Strength",
+  "updated_at": "2026-12-09T10:00:00Z",
+  "workout_exercises": [
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "exercise_id": "44444444-4444-4444-8444-444444444444",
+    "id": "a1111111-1111-4111-8111-111111111111",
+    "order_index": 0,
+    "rest_sec": 180,
+    "superset_group": null,
+    "target_rep_max": 8,
+    "target_rep_min": 6,
+    "target_rir": 1,
+    "target_sets": 4,
+    "updated_at": "2026-12-09T09:31:00Z",
+    "workout_id": "33333333-3333-4333-8333-333333333333",
+    "workout_sets": [
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:10:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b1111111-1111-4111-8111-111111111111",
+      "reps": 10,
+      "rir": null,
+      "set_index": 0,
+      "set_type": "warmup",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 20,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:15:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b2222222-2222-4222-8222-222222222222",
+      "reps": 8,
+      "rir": 2,
+      "set_index": 1,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 60,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:20:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b3333333-3333-4333-8333-333333333333",
+      "reps": 8,
+      "rir": 1,
+      "set_index": 2,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 60,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:25:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b4444444-4444-4444-8444-444444444444",
+      "reps": 6,
+      "rir": 0,
+      "set_index": 3,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 62.5,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     }
+    ]
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "exercise_id": "66666666-6666-4666-8666-666666666666",
+    "id": "a2222222-2222-4222-8222-222222222222",
+    "order_index": 1,
+    "rest_sec": 120,
+    "superset_group": null,
+    "target_rep_max": 12,
+    "target_rep_min": 8,
+    "target_rir": 1,
+    "target_sets": 3,
+    "updated_at": "2026-12-09T09:31:00Z",
+    "workout_id": "33333333-3333-4333-8333-333333333333",
+    "workout_sets": [
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:35:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b5555555-5555-4555-8555-555555555555",
+      "reps": 10,
+      "rir": 2,
+      "set_index": 0,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 24,
+      "workout_exercise_id": "a2222222-2222-4222-8222-222222222222"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:40:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b6666666-6666-4666-8666-666666666666",
+      "reps": 9,
+      "rir": 1,
+      "set_index": 1,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 24,
+      "workout_exercise_id": "a2222222-2222-4222-8222-222222222222"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:45:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b7777777-7777-4777-8777-777777777777",
+      "reps": 8,
+      "rir": 0,
+      "set_index": 2,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 24,
+      "workout_exercise_id": "a2222222-2222-4222-8222-222222222222"
+     }
+    ]
+   }
+  ]
+ },
+ "getBrickLeg_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "discipline": "run",
+  "id": "d2222222-2222-4222-8222-222222222222",
+  "leg_index": 1,
+  "transition_time_sec": 120,
+  "updated_at": "2026-12-09T09:31:00Z",
+  "workout_id": "66666666-6666-4666-8666-666666666666"
+ },
+ "getEnduranceStep_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "hr_zone": null,
+  "id": "c2222222-2222-4222-8222-222222222222",
+  "pace_max_sec_km": 255,
+  "pace_min_sec_km": 240,
+  "step_index": 1,
+  "step_type": "interval",
+  "target_type": "distance",
+  "target_value": 1000,
+  "updated_at": "2026-12-09T09:31:00Z",
+  "workout_id": "55555555-5555-4555-8555-555555555555"
+ },
+ "getEnduranceTelemetry_response200": {
+  "avg_hr": 152,
+  "avg_pace_sec_km": 312,
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "distance_m": 10042.0,
+  "elevation_gain_m": 85,
+  "id": "e1111111-1111-4111-8111-111111111111",
+  "route_polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`X",
+  "splits": [
+   {
+    "avg_hr": 158,
+    "avg_pace_sec_km": 250,
+    "distance_m": 1000,
+    "duration_sec": 250,
+    "index": 0
+   },
+   {
+    "avg_hr": 161,
+    "avg_pace_sec_km": 253,
+    "distance_m": 1000,
+    "duration_sec": 253,
+    "index": 1
+   }
+  ],
+  "updated_at": "2026-12-09T09:31:00Z",
+  "workout_id": "55555555-5555-4555-8555-555555555555"
+ },
+ "getExercise_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "cue_notes": "Retract scapulae, feet planted.",
+  "deleted_at": null,
+  "equipment": "Barbell",
+  "id": "44444444-4444-4444-8444-444444444444",
+  "is_custom": false,
+  "name": "Bench Press",
+  "primary_muscle": "Chest",
+  "secondary_muscles": [
+   "Triceps",
+   "Anterior Deltoid"
+  ],
+  "updated_at": "2026-12-09T09:31:00Z",
+  "video_url": null
+ },
+ "getFeedbackItem_response200": {
+  "category": "ux",
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "context": {
+   "active_workout_id": "33333333-3333-4333-8333-333333333333",
+   "app_version": "0.1.0",
+   "device": "iPhone 17 Pro"
+  },
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "github_issue_url": null,
+  "id": "f2222222-2222-4222-8222-222222222222",
+  "message": "Rest timer does not show remaining seconds on the lock screen.",
+  "screen_name": "ActiveWorkout",
+  "screenshot_path": null,
+  "status": "open",
+  "updated_at": "2026-12-09T09:31:00Z"
+ },
+ "getGymProfile_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "equipment": [
+   "barbell",
+   "dumbbell",
+   "cable",
+   "machine"
+  ],
+  "id": "d1111111-1111-4111-8111-111111111111",
+  "name": "Commercial Gym",
+  "updated_at": "2026-12-09T09:31:00Z"
+ },
+ "getProgressionSuggestion_response200": {
+  "current_reps": 6,
+  "current_weight_kg": 62.5,
+  "exercise_id": "44444444-4444-4444-8444-444444444444",
+  "exercise_name": "Bench Press",
+  "rationale": "Top set hit the top of the rep range at RIR 0; hold load and build reps toward RIR 2.",
+  "suggested_rep_max": 10,
+  "suggested_rep_min": 8,
+  "suggested_rir": 2,
+  "suggested_weight_kg": 60
+ },
+ "getReadinessCheckin_response200": {
+  "bodyweight_kg": 78.4,
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "date": "2026-12-09",
+  "deleted_at": null,
+  "energy_1_5": 4,
+  "id": "f1111111-1111-4111-8111-111111111111",
+  "notes": "Legs still heavy from Sunday.",
+  "sleep_hours": 7.5,
+  "soreness_1_5": 3,
+  "updated_at": "2026-12-09T09:31:00Z"
+ },
+ "getShoe_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "id": "77777777-7777-4777-8777-777777777777",
+  "name": "Nike Pegasus 41",
+  "retired_at": null,
+  "start_km": 0,
+  "total_km": 0,
+  "updated_at": "2026-12-09T09:31:00Z"
+ },
+ "getTrainingBlock_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "discipline_focus": null,
+  "end_date": "2027-02-01",
+  "goal": "Aerobic base + strength maintenance into race season",
+  "id": "22222222-2222-4222-8222-222222222222",
+  "name": "Base Building — Hybrid",
+  "start_date": "2026-12-07",
+  "status": "active",
+  "updated_at": "2026-12-09T09:31:00Z"
+ },
+ "getWorkoutExercise_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "exercise_id": "44444444-4444-4444-8444-444444444444",
+  "id": "a1111111-1111-4111-8111-111111111111",
+  "order_index": 0,
+  "rest_sec": 180,
+  "superset_group": null,
+  "target_rep_max": 8,
+  "target_rep_min": 6,
+  "target_rir": 1,
+  "target_sets": 4,
+  "updated_at": "2026-12-09T09:31:00Z",
+  "workout_id": "33333333-3333-4333-8333-333333333333",
+  "workout_sets": [
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:10:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "id": "b1111111-1111-4111-8111-111111111111",
+    "reps": 10,
+    "rir": null,
+    "set_index": 0,
+    "set_type": "warmup",
+    "updated_at": "2026-12-09T09:31:00Z",
+    "weight_kg": 20,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:15:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "id": "b2222222-2222-4222-8222-222222222222",
+    "reps": 8,
+    "rir": 2,
+    "set_index": 1,
+    "set_type": "working",
+    "updated_at": "2026-12-09T09:31:00Z",
+    "weight_kg": 60,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:20:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "id": "b3333333-3333-4333-8333-333333333333",
+    "reps": 8,
+    "rir": 1,
+    "set_index": 2,
+    "set_type": "working",
+    "updated_at": "2026-12-09T09:31:00Z",
+    "weight_kg": 60,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:25:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "id": "b4444444-4444-4444-8444-444444444444",
+    "reps": 6,
+    "rir": 0,
+    "set_index": 3,
+    "set_type": "working",
+    "updated_at": "2026-12-09T09:31:00Z",
+    "weight_kg": 62.5,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   }
+  ]
+ },
+ "getWorkoutSet_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "completed_at": "2026-12-09T08:15:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "id": "b2222222-2222-4222-8222-222222222222",
+  "reps": 8,
+  "rir": 2,
+  "set_index": 1,
+  "set_type": "working",
+  "updated_at": "2026-12-09T09:31:00Z",
+  "weight_kg": 60,
+  "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+ },
+ "getWorkoutSummary_response200": {
+  "avg_pace_sec_km": null,
+  "discipline": "lift",
+  "duration_sec": 3600,
+  "ended_at": "2026-12-09T09:05:00Z",
+  "estimated_one_rm": [
+   {
+    "estimated_1rm_kg": 75,
+    "exercise_id": "44444444-4444-4444-8444-444444444444",
+    "exercise_name": "Bench Press"
+   }
+  ],
+  "muscle_group_volume": [
+   {
+    "primary_muscle": "Chest",
+    "sets": 3,
+    "volume_kg": 1080
+   }
+  ],
+  "personal_records": [
+   {
+    "exercise_id": "44444444-4444-4444-8444-444444444444",
+    "exercise_name": "Bench Press",
+    "metric": "max_weight_kg",
+    "value": 62.5
+   }
+  ],
+  "started_at": "2026-12-09T08:05:00Z",
+  "title": "Upper Body Strength",
+  "total_distance_m": null,
+  "total_volume_kg": 1240,
+  "workout_id": "33333333-3333-4333-8333-333333333333"
+ },
+ "getWorkout_response200": {
+  "block_id": "22222222-2222-4222-8222-222222222222",
+  "brick_legs": [],
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "discipline": "lift",
+  "duration_sec": 3600,
+  "ended_at": "2026-12-09T09:05:00Z",
+  "endurance_steps": [],
+  "external_id": null,
+  "external_source": null,
+  "id": "33333333-3333-4333-8333-333333333333",
+  "notes": "Felt strong; bench top set moved well.",
+  "rpe": 8,
+  "scheduled_date": "2026-12-09",
+  "shoe_id": null,
+  "started_at": "2026-12-09T08:05:00Z",
+  "status": "completed",
+  "title": "Upper Body Strength",
+  "updated_at": "2026-12-09T09:31:00Z",
+  "workout_exercises": [
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "exercise_id": "44444444-4444-4444-8444-444444444444",
+    "id": "a1111111-1111-4111-8111-111111111111",
+    "order_index": 0,
+    "rest_sec": 180,
+    "superset_group": null,
+    "target_rep_max": 8,
+    "target_rep_min": 6,
+    "target_rir": 1,
+    "target_sets": 4,
+    "updated_at": "2026-12-09T09:31:00Z",
+    "workout_id": "33333333-3333-4333-8333-333333333333",
+    "workout_sets": [
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:10:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b1111111-1111-4111-8111-111111111111",
+      "reps": 10,
+      "rir": null,
+      "set_index": 0,
+      "set_type": "warmup",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 20,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:15:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b2222222-2222-4222-8222-222222222222",
+      "reps": 8,
+      "rir": 2,
+      "set_index": 1,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 60,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:20:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b3333333-3333-4333-8333-333333333333",
+      "reps": 8,
+      "rir": 1,
+      "set_index": 2,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 60,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:25:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b4444444-4444-4444-8444-444444444444",
+      "reps": 6,
+      "rir": 0,
+      "set_index": 3,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 62.5,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     }
+    ]
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "exercise_id": "66666666-6666-4666-8666-666666666666",
+    "id": "a2222222-2222-4222-8222-222222222222",
+    "order_index": 1,
+    "rest_sec": 120,
+    "superset_group": null,
+    "target_rep_max": 12,
+    "target_rep_min": 8,
+    "target_rir": 1,
+    "target_sets": 3,
+    "updated_at": "2026-12-09T09:31:00Z",
+    "workout_id": "33333333-3333-4333-8333-333333333333",
+    "workout_sets": [
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:35:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b5555555-5555-4555-8555-555555555555",
+      "reps": 10,
+      "rir": 2,
+      "set_index": 0,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 24,
+      "workout_exercise_id": "a2222222-2222-4222-8222-222222222222"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:40:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b6666666-6666-4666-8666-666666666666",
+      "reps": 9,
+      "rir": 1,
+      "set_index": 1,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 24,
+      "workout_exercise_id": "a2222222-2222-4222-8222-222222222222"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:45:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b7777777-7777-4777-8777-777777777777",
+      "reps": 8,
+      "rir": 0,
+      "set_index": 2,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 24,
+      "workout_exercise_id": "a2222222-2222-4222-8222-222222222222"
+     }
+    ]
+   }
+  ]
+ },
+ "health_up": {
+  "status": "ok"
+ },
+ "listBrickLeg_response200": [
+  {
+   "client_updated_at": "2026-12-09T09:30:00Z",
+   "created_at": "2026-12-09T08:05:00Z",
+   "deleted_at": null,
+   "discipline": "run",
+   "id": "d2222222-2222-4222-8222-222222222222",
+   "leg_index": 1,
+   "transition_time_sec": 120,
+   "updated_at": "2026-12-09T09:31:00Z",
+   "workout_id": "66666666-6666-4666-8666-666666666666"
+  }
+ ],
+ "listEnduranceStep_response200": [
+  {
+   "client_updated_at": "2026-12-09T09:30:00Z",
+   "created_at": "2026-12-09T08:05:00Z",
+   "deleted_at": null,
+   "hr_zone": null,
+   "id": "c2222222-2222-4222-8222-222222222222",
+   "pace_max_sec_km": 255,
+   "pace_min_sec_km": 240,
+   "step_index": 1,
+   "step_type": "interval",
+   "target_type": "distance",
+   "target_value": 1000,
+   "updated_at": "2026-12-09T09:31:00Z",
+   "workout_id": "55555555-5555-4555-8555-555555555555"
+  }
+ ],
+ "listEnduranceTelemetry_response200": [
+  {
+   "avg_hr": 152,
+   "avg_pace_sec_km": 312,
+   "client_updated_at": "2026-12-09T09:30:00Z",
+   "created_at": "2026-12-09T08:05:00Z",
+   "deleted_at": null,
+   "distance_m": 10042.0,
+   "elevation_gain_m": 85,
+   "id": "e1111111-1111-4111-8111-111111111111",
+   "route_polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`X",
+   "splits": [
+    {
+     "avg_hr": 158,
+     "avg_pace_sec_km": 250,
+     "distance_m": 1000,
+     "duration_sec": 250,
+     "index": 0
+    },
+    {
+     "avg_hr": 161,
+     "avg_pace_sec_km": 253,
+     "distance_m": 1000,
+     "duration_sec": 253,
+     "index": 1
+    }
+   ],
+   "updated_at": "2026-12-09T09:31:00Z",
+   "workout_id": "55555555-5555-4555-8555-555555555555"
+  }
+ ],
+ "listExercise_response200": [
+  {
+   "client_updated_at": "2026-12-09T09:30:00Z",
+   "created_at": "2026-12-09T08:05:00Z",
+   "cue_notes": "Retract scapulae, feet planted.",
+   "deleted_at": null,
+   "equipment": "Barbell",
+   "id": "44444444-4444-4444-8444-444444444444",
+   "is_custom": false,
+   "name": "Bench Press",
+   "primary_muscle": "Chest",
+   "secondary_muscles": [
+    "Triceps",
+    "Anterior Deltoid"
+   ],
+   "updated_at": "2026-12-09T09:31:00Z",
+   "video_url": null
+  }
+ ],
+ "listFeedbackItem_response200": [
+  {
+   "category": "ux",
+   "client_updated_at": "2026-12-09T09:30:00Z",
+   "context": {
+    "active_workout_id": "33333333-3333-4333-8333-333333333333",
+    "app_version": "0.1.0",
+    "device": "iPhone 17 Pro"
+   },
+   "created_at": "2026-12-09T08:05:00Z",
+   "deleted_at": null,
+   "github_issue_url": null,
+   "id": "f2222222-2222-4222-8222-222222222222",
+   "message": "Rest timer does not show remaining seconds on the lock screen.",
+   "screen_name": "ActiveWorkout",
+   "screenshot_path": null,
+   "status": "open",
+   "updated_at": "2026-12-09T09:31:00Z"
+  }
+ ],
+ "listGymProfile_response200": [
+  {
+   "client_updated_at": "2026-12-09T09:30:00Z",
+   "created_at": "2026-12-09T08:05:00Z",
+   "deleted_at": null,
+   "equipment": [
+    "barbell",
+    "dumbbell",
+    "cable",
+    "machine"
+   ],
+   "id": "d1111111-1111-4111-8111-111111111111",
+   "name": "Commercial Gym",
+   "updated_at": "2026-12-09T09:31:00Z"
+  }
+ ],
+ "listReadinessCheckin_response200": [
+  {
+   "bodyweight_kg": 78.4,
+   "client_updated_at": "2026-12-09T09:30:00Z",
+   "created_at": "2026-12-09T08:05:00Z",
+   "date": "2026-12-09",
+   "deleted_at": null,
+   "energy_1_5": 4,
+   "id": "f1111111-1111-4111-8111-111111111111",
+   "notes": "Legs still heavy from Sunday.",
+   "sleep_hours": 7.5,
+   "soreness_1_5": 3,
+   "updated_at": "2026-12-09T09:31:00Z"
+  }
+ ],
+ "listShoe_response200": [
+  {
+   "client_updated_at": "2026-12-09T09:30:00Z",
+   "created_at": "2026-12-09T08:05:00Z",
+   "deleted_at": null,
+   "id": "77777777-7777-4777-8777-777777777777",
+   "name": "Nike Pegasus 41",
+   "retired_at": null,
+   "start_km": 0,
+   "total_km": 0,
+   "updated_at": "2026-12-09T09:31:00Z"
+  }
+ ],
+ "listTrainingBlock_response200": [
+  {
+   "client_updated_at": "2026-12-09T09:30:00Z",
+   "created_at": "2026-12-09T08:05:00Z",
+   "deleted_at": null,
+   "discipline_focus": null,
+   "end_date": "2027-02-01",
+   "goal": "Aerobic base + strength maintenance into race season",
+   "id": "22222222-2222-4222-8222-222222222222",
+   "name": "Base Building — Hybrid",
+   "start_date": "2026-12-07",
+   "status": "active",
+   "updated_at": "2026-12-09T09:31:00Z"
+  }
+ ],
+ "listWorkoutExercise_response200": [
+  {
+   "client_updated_at": "2026-12-09T09:30:00Z",
+   "created_at": "2026-12-09T08:05:00Z",
+   "deleted_at": null,
+   "exercise_id": "44444444-4444-4444-8444-444444444444",
+   "id": "a1111111-1111-4111-8111-111111111111",
+   "order_index": 0,
+   "rest_sec": 180,
+   "superset_group": null,
+   "target_rep_max": 8,
+   "target_rep_min": 6,
+   "target_rir": 1,
+   "target_sets": 4,
+   "updated_at": "2026-12-09T09:31:00Z",
+   "workout_id": "33333333-3333-4333-8333-333333333333",
+   "workout_sets": [
+    {
+     "client_updated_at": "2026-12-09T09:30:00Z",
+     "completed_at": "2026-12-09T08:10:00Z",
+     "created_at": "2026-12-09T08:05:00Z",
+     "deleted_at": null,
+     "id": "b1111111-1111-4111-8111-111111111111",
+     "reps": 10,
+     "rir": null,
+     "set_index": 0,
+     "set_type": "warmup",
+     "updated_at": "2026-12-09T09:31:00Z",
+     "weight_kg": 20,
+     "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+    },
+    {
+     "client_updated_at": "2026-12-09T09:30:00Z",
+     "completed_at": "2026-12-09T08:15:00Z",
+     "created_at": "2026-12-09T08:05:00Z",
+     "deleted_at": null,
+     "id": "b2222222-2222-4222-8222-222222222222",
+     "reps": 8,
+     "rir": 2,
+     "set_index": 1,
+     "set_type": "working",
+     "updated_at": "2026-12-09T09:31:00Z",
+     "weight_kg": 60,
+     "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+    },
+    {
+     "client_updated_at": "2026-12-09T09:30:00Z",
+     "completed_at": "2026-12-09T08:20:00Z",
+     "created_at": "2026-12-09T08:05:00Z",
+     "deleted_at": null,
+     "id": "b3333333-3333-4333-8333-333333333333",
+     "reps": 8,
+     "rir": 1,
+     "set_index": 2,
+     "set_type": "working",
+     "updated_at": "2026-12-09T09:31:00Z",
+     "weight_kg": 60,
+     "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+    },
+    {
+     "client_updated_at": "2026-12-09T09:30:00Z",
+     "completed_at": "2026-12-09T08:25:00Z",
+     "created_at": "2026-12-09T08:05:00Z",
+     "deleted_at": null,
+     "id": "b4444444-4444-4444-8444-444444444444",
+     "reps": 6,
+     "rir": 0,
+     "set_index": 3,
+     "set_type": "working",
+     "updated_at": "2026-12-09T09:31:00Z",
+     "weight_kg": 62.5,
+     "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+    }
+   ]
+  }
+ ],
+ "listWorkoutSet_response200": [
+  {
+   "client_updated_at": "2026-12-09T09:30:00Z",
+   "completed_at": "2026-12-09T08:15:00Z",
+   "created_at": "2026-12-09T08:05:00Z",
+   "deleted_at": null,
+   "id": "b2222222-2222-4222-8222-222222222222",
+   "reps": 8,
+   "rir": 2,
+   "set_index": 1,
+   "set_type": "working",
+   "updated_at": "2026-12-09T09:31:00Z",
+   "weight_kg": 60,
+   "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+  }
+ ],
+ "listWorkout_response200": [
+  {
+   "block_id": "22222222-2222-4222-8222-222222222222",
+   "brick_legs": [],
+   "client_updated_at": "2026-12-09T09:30:00Z",
+   "created_at": "2026-12-09T08:05:00Z",
+   "deleted_at": null,
+   "discipline": "lift",
+   "duration_sec": 3600,
+   "ended_at": "2026-12-09T09:05:00Z",
+   "endurance_steps": [],
+   "external_id": null,
+   "external_source": null,
+   "id": "33333333-3333-4333-8333-333333333333",
+   "notes": "Felt strong; bench top set moved well.",
+   "rpe": 8,
+   "scheduled_date": "2026-12-09",
+   "shoe_id": null,
+   "started_at": "2026-12-09T08:05:00Z",
+   "status": "completed",
+   "title": "Upper Body Strength",
+   "updated_at": "2026-12-09T09:31:00Z",
+   "workout_exercises": [
+    {
+     "client_updated_at": "2026-12-09T09:30:00Z",
+     "created_at": "2026-12-09T08:05:00Z",
+     "deleted_at": null,
+     "exercise_id": "44444444-4444-4444-8444-444444444444",
+     "id": "a1111111-1111-4111-8111-111111111111",
+     "order_index": 0,
+     "rest_sec": 180,
+     "superset_group": null,
+     "target_rep_max": 8,
+     "target_rep_min": 6,
+     "target_rir": 1,
+     "target_sets": 4,
+     "updated_at": "2026-12-09T09:31:00Z",
+     "workout_id": "33333333-3333-4333-8333-333333333333",
+     "workout_sets": [
+      {
+       "client_updated_at": "2026-12-09T09:30:00Z",
+       "completed_at": "2026-12-09T08:10:00Z",
+       "created_at": "2026-12-09T08:05:00Z",
+       "deleted_at": null,
+       "id": "b1111111-1111-4111-8111-111111111111",
+       "reps": 10,
+       "rir": null,
+       "set_index": 0,
+       "set_type": "warmup",
+       "updated_at": "2026-12-09T09:31:00Z",
+       "weight_kg": 20,
+       "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+      },
+      {
+       "client_updated_at": "2026-12-09T09:30:00Z",
+       "completed_at": "2026-12-09T08:15:00Z",
+       "created_at": "2026-12-09T08:05:00Z",
+       "deleted_at": null,
+       "id": "b2222222-2222-4222-8222-222222222222",
+       "reps": 8,
+       "rir": 2,
+       "set_index": 1,
+       "set_type": "working",
+       "updated_at": "2026-12-09T09:31:00Z",
+       "weight_kg": 60,
+       "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+      },
+      {
+       "client_updated_at": "2026-12-09T09:30:00Z",
+       "completed_at": "2026-12-09T08:20:00Z",
+       "created_at": "2026-12-09T08:05:00Z",
+       "deleted_at": null,
+       "id": "b3333333-3333-4333-8333-333333333333",
+       "reps": 8,
+       "rir": 1,
+       "set_index": 2,
+       "set_type": "working",
+       "updated_at": "2026-12-09T09:31:00Z",
+       "weight_kg": 60,
+       "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+      },
+      {
+       "client_updated_at": "2026-12-09T09:30:00Z",
+       "completed_at": "2026-12-09T08:25:00Z",
+       "created_at": "2026-12-09T08:05:00Z",
+       "deleted_at": null,
+       "id": "b4444444-4444-4444-8444-444444444444",
+       "reps": 6,
+       "rir": 0,
+       "set_index": 3,
+       "set_type": "working",
+       "updated_at": "2026-12-09T09:31:00Z",
+       "weight_kg": 62.5,
+       "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+      }
+     ]
+    },
+    {
+     "client_updated_at": "2026-12-09T09:30:00Z",
+     "created_at": "2026-12-09T08:05:00Z",
+     "deleted_at": null,
+     "exercise_id": "66666666-6666-4666-8666-666666666666",
+     "id": "a2222222-2222-4222-8222-222222222222",
+     "order_index": 1,
+     "rest_sec": 120,
+     "superset_group": null,
+     "target_rep_max": 12,
+     "target_rep_min": 8,
+     "target_rir": 1,
+     "target_sets": 3,
+     "updated_at": "2026-12-09T09:31:00Z",
+     "workout_id": "33333333-3333-4333-8333-333333333333",
+     "workout_sets": [
+      {
+       "client_updated_at": "2026-12-09T09:30:00Z",
+       "completed_at": "2026-12-09T08:35:00Z",
+       "created_at": "2026-12-09T08:05:00Z",
+       "deleted_at": null,
+       "id": "b5555555-5555-4555-8555-555555555555",
+       "reps": 10,
+       "rir": 2,
+       "set_index": 0,
+       "set_type": "working",
+       "updated_at": "2026-12-09T09:31:00Z",
+       "weight_kg": 24,
+       "workout_exercise_id": "a2222222-2222-4222-8222-222222222222"
+      },
+      {
+       "client_updated_at": "2026-12-09T09:30:00Z",
+       "completed_at": "2026-12-09T08:40:00Z",
+       "created_at": "2026-12-09T08:05:00Z",
+       "deleted_at": null,
+       "id": "b6666666-6666-4666-8666-666666666666",
+       "reps": 9,
+       "rir": 1,
+       "set_index": 1,
+       "set_type": "working",
+       "updated_at": "2026-12-09T09:31:00Z",
+       "weight_kg": 24,
+       "workout_exercise_id": "a2222222-2222-4222-8222-222222222222"
+      },
+      {
+       "client_updated_at": "2026-12-09T09:30:00Z",
+       "completed_at": "2026-12-09T08:45:00Z",
+       "created_at": "2026-12-09T08:05:00Z",
+       "deleted_at": null,
+       "id": "b7777777-7777-4777-8777-777777777777",
+       "reps": 8,
+       "rir": 0,
+       "set_index": 2,
+       "set_type": "working",
+       "updated_at": "2026-12-09T09:31:00Z",
+       "weight_kg": 24,
+       "workout_exercise_id": "a2222222-2222-4222-8222-222222222222"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "patchFeedbackItemStatus_request": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "status": "in_progress"
+ },
+ "patchFeedbackItemStatus_response200": {
+  "category": "ux",
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "context": {
+   "active_workout_id": "33333333-3333-4333-8333-333333333333",
+   "app_version": "0.1.0",
+   "device": "iPhone 17 Pro"
+  },
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "github_issue_url": null,
+  "id": "f2222222-2222-4222-8222-222222222222",
+  "message": "Rest timer does not show remaining seconds on the lock screen.",
+  "screen_name": "ActiveWorkout",
+  "screenshot_path": null,
+  "status": "in_progress",
+  "updated_at": "2026-12-09T09:31:00Z"
+ },
+ "uploadFeedbackScreenshot_response200": {
+  "category": "ux",
+  "client_updated_at": "2026-12-09T09:31:00Z",
+  "context": {
+   "active_workout_id": "33333333-3333-4333-8333-333333333333",
+   "app_version": "0.1.0",
+   "device": "iPhone 17 Pro"
+  },
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "github_issue_url": null,
+  "id": "f2222222-2222-4222-8222-222222222222",
+  "message": "Rest timer does not show remaining seconds on the lock screen.",
+  "screen_name": "ActiveWorkout",
+  "screenshot_path": "feedback/f2222222-2222-4222-8222-222222222222/AbC123xYz.png",
+  "status": "open",
+  "updated_at": "2026-12-09T09:31:00Z"
+ },
+ "upsertBrickLeg_request": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "discipline": "run",
+  "id": "d2222222-2222-4222-8222-222222222222",
+  "leg_index": 1,
+  "transition_time_sec": 120,
+  "workout_id": "66666666-6666-4666-8666-666666666666"
+ },
+ "upsertBrickLeg_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "discipline": "run",
+  "id": "d2222222-2222-4222-8222-222222222222",
+  "leg_index": 1,
+  "transition_time_sec": 120,
+  "updated_at": "2026-12-09T09:31:00Z",
+  "workout_id": "66666666-6666-4666-8666-666666666666"
+ },
+ "upsertBrickLeg_response201": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "discipline": "run",
+  "id": "d2222222-2222-4222-8222-222222222222",
+  "leg_index": 1,
+  "transition_time_sec": 120,
+  "updated_at": "2026-12-09T09:31:00Z",
+  "workout_id": "66666666-6666-4666-8666-666666666666"
+ },
+ "upsertEnduranceStep_request": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "hr_zone": null,
+  "id": "c2222222-2222-4222-8222-222222222222",
+  "pace_max_sec_km": 255,
+  "pace_min_sec_km": 240,
+  "step_index": 1,
+  "step_type": "interval",
+  "target_type": "distance",
+  "target_value": 1000,
+  "workout_id": "55555555-5555-4555-8555-555555555555"
+ },
+ "upsertEnduranceStep_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "hr_zone": null,
+  "id": "c2222222-2222-4222-8222-222222222222",
+  "pace_max_sec_km": 255,
+  "pace_min_sec_km": 240,
+  "step_index": 1,
+  "step_type": "interval",
+  "target_type": "distance",
+  "target_value": 1000,
+  "updated_at": "2026-12-09T09:31:00Z",
+  "workout_id": "55555555-5555-4555-8555-555555555555"
+ },
+ "upsertEnduranceStep_response201": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "hr_zone": null,
+  "id": "c2222222-2222-4222-8222-222222222222",
+  "pace_max_sec_km": 255,
+  "pace_min_sec_km": 240,
+  "step_index": 1,
+  "step_type": "interval",
+  "target_type": "distance",
+  "target_value": 1000,
+  "updated_at": "2026-12-09T09:31:00Z",
+  "workout_id": "55555555-5555-4555-8555-555555555555"
+ },
+ "upsertEnduranceTelemetry_request": {
+  "avg_hr": 152,
+  "avg_pace_sec_km": 312,
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "distance_m": 10042.0,
+  "elevation_gain_m": 85,
+  "id": "e1111111-1111-4111-8111-111111111111",
+  "route_polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`X",
+  "splits": [
+   {
+    "avg_hr": 158,
+    "avg_pace_sec_km": 250,
+    "distance_m": 1000,
+    "duration_sec": 250,
+    "index": 0
+   },
+   {
+    "avg_hr": 161,
+    "avg_pace_sec_km": 253,
+    "distance_m": 1000,
+    "duration_sec": 253,
+    "index": 1
+   }
+  ],
+  "workout_id": "55555555-5555-4555-8555-555555555555"
+ },
+ "upsertEnduranceTelemetry_response200": {
+  "avg_hr": 152,
+  "avg_pace_sec_km": 312,
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "distance_m": 10042.0,
+  "elevation_gain_m": 85,
+  "id": "e1111111-1111-4111-8111-111111111111",
+  "route_polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`X",
+  "splits": [
+   {
+    "avg_hr": 158,
+    "avg_pace_sec_km": 250,
+    "distance_m": 1000,
+    "duration_sec": 250,
+    "index": 0
+   },
+   {
+    "avg_hr": 161,
+    "avg_pace_sec_km": 253,
+    "distance_m": 1000,
+    "duration_sec": 253,
+    "index": 1
+   }
+  ],
+  "updated_at": "2026-12-09T09:31:00Z",
+  "workout_id": "55555555-5555-4555-8555-555555555555"
+ },
+ "upsertEnduranceTelemetry_response201": {
+  "avg_hr": 152,
+  "avg_pace_sec_km": 312,
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "distance_m": 10042.0,
+  "elevation_gain_m": 85,
+  "id": "e1111111-1111-4111-8111-111111111111",
+  "route_polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`X",
+  "splits": [
+   {
+    "avg_hr": 158,
+    "avg_pace_sec_km": 250,
+    "distance_m": 1000,
+    "duration_sec": 250,
+    "index": 0
+   },
+   {
+    "avg_hr": 161,
+    "avg_pace_sec_km": 253,
+    "distance_m": 1000,
+    "duration_sec": 253,
+    "index": 1
+   }
+  ],
+  "updated_at": "2026-12-09T09:31:00Z",
+  "workout_id": "55555555-5555-4555-8555-555555555555"
+ },
+ "upsertExercise_request": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "cue_notes": "Retract scapulae, feet planted.",
+  "equipment": "Barbell",
+  "id": "44444444-4444-4444-8444-444444444444",
+  "is_custom": false,
+  "name": "Bench Press",
+  "primary_muscle": "Chest",
+  "secondary_muscles": [
+   "Triceps",
+   "Anterior Deltoid"
+  ],
+  "video_url": null
+ },
+ "upsertExercise_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "cue_notes": "Retract scapulae, feet planted.",
+  "deleted_at": null,
+  "equipment": "Barbell",
+  "id": "44444444-4444-4444-8444-444444444444",
+  "is_custom": false,
+  "name": "Bench Press",
+  "primary_muscle": "Chest",
+  "secondary_muscles": [
+   "Triceps",
+   "Anterior Deltoid"
+  ],
+  "updated_at": "2026-12-09T09:31:00Z",
+  "video_url": null
+ },
+ "upsertExercise_response201": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "cue_notes": "Retract scapulae, feet planted.",
+  "deleted_at": null,
+  "equipment": "Barbell",
+  "id": "44444444-4444-4444-8444-444444444444",
+  "is_custom": false,
+  "name": "Bench Press",
+  "primary_muscle": "Chest",
+  "secondary_muscles": [
+   "Triceps",
+   "Anterior Deltoid"
+  ],
+  "updated_at": "2026-12-09T09:31:00Z",
+  "video_url": null
+ },
+ "upsertFeedbackItem_request": {
+  "category": "ux",
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "context": {
+   "active_workout_id": "33333333-3333-4333-8333-333333333333",
+   "app_version": "0.1.0",
+   "device": "iPhone 17 Pro"
+  },
+  "github_issue_url": null,
+  "id": "f2222222-2222-4222-8222-222222222222",
+  "message": "Rest timer does not show remaining seconds on the lock screen.",
+  "screen_name": "ActiveWorkout",
+  "screenshot_path": null,
+  "status": "open"
+ },
+ "upsertFeedbackItem_response200": {
+  "category": "ux",
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "context": {
+   "active_workout_id": "33333333-3333-4333-8333-333333333333",
+   "app_version": "0.1.0",
+   "device": "iPhone 17 Pro"
+  },
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "github_issue_url": null,
+  "id": "f2222222-2222-4222-8222-222222222222",
+  "message": "Rest timer does not show remaining seconds on the lock screen.",
+  "screen_name": "ActiveWorkout",
+  "screenshot_path": null,
+  "status": "open",
+  "updated_at": "2026-12-09T09:31:00Z"
+ },
+ "upsertFeedbackItem_response201": {
+  "category": "ux",
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "context": {
+   "active_workout_id": "33333333-3333-4333-8333-333333333333",
+   "app_version": "0.1.0",
+   "device": "iPhone 17 Pro"
+  },
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "github_issue_url": null,
+  "id": "f2222222-2222-4222-8222-222222222222",
+  "message": "Rest timer does not show remaining seconds on the lock screen.",
+  "screen_name": "ActiveWorkout",
+  "screenshot_path": null,
+  "status": "open",
+  "updated_at": "2026-12-09T09:31:00Z"
+ },
+ "upsertGymProfile_request": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "equipment": [
+   "barbell",
+   "dumbbell",
+   "cable",
+   "machine"
+  ],
+  "id": "d1111111-1111-4111-8111-111111111111",
+  "name": "Commercial Gym"
+ },
+ "upsertGymProfile_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "equipment": [
+   "barbell",
+   "dumbbell",
+   "cable",
+   "machine"
+  ],
+  "id": "d1111111-1111-4111-8111-111111111111",
+  "name": "Commercial Gym",
+  "updated_at": "2026-12-09T09:31:00Z"
+ },
+ "upsertGymProfile_response201": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "equipment": [
+   "barbell",
+   "dumbbell",
+   "cable",
+   "machine"
+  ],
+  "id": "d1111111-1111-4111-8111-111111111111",
+  "name": "Commercial Gym",
+  "updated_at": "2026-12-09T09:31:00Z"
+ },
+ "upsertReadinessCheckin_request": {
+  "bodyweight_kg": 78.4,
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "date": "2026-12-09",
+  "energy_1_5": 4,
+  "id": "f1111111-1111-4111-8111-111111111111",
+  "notes": "Legs still heavy from Sunday.",
+  "sleep_hours": 7.5,
+  "soreness_1_5": 3
+ },
+ "upsertReadinessCheckin_response200": {
+  "bodyweight_kg": 78.4,
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "date": "2026-12-09",
+  "deleted_at": null,
+  "energy_1_5": 4,
+  "id": "f1111111-1111-4111-8111-111111111111",
+  "notes": "Legs still heavy from Sunday.",
+  "sleep_hours": 7.5,
+  "soreness_1_5": 3,
+  "updated_at": "2026-12-09T09:31:00Z"
+ },
+ "upsertReadinessCheckin_response201": {
+  "bodyweight_kg": 78.4,
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "date": "2026-12-09",
+  "deleted_at": null,
+  "energy_1_5": 4,
+  "id": "f1111111-1111-4111-8111-111111111111",
+  "notes": "Legs still heavy from Sunday.",
+  "sleep_hours": 7.5,
+  "soreness_1_5": 3,
+  "updated_at": "2026-12-09T09:31:00Z"
+ },
+ "upsertShoe_request": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "id": "77777777-7777-4777-8777-777777777777",
+  "name": "Nike Pegasus 41",
+  "retired_at": null,
+  "start_km": 0
+ },
+ "upsertShoe_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "id": "77777777-7777-4777-8777-777777777777",
+  "name": "Nike Pegasus 41",
+  "retired_at": null,
+  "start_km": 0,
+  "total_km": 0,
+  "updated_at": "2026-12-09T09:31:00Z"
+ },
+ "upsertShoe_response201": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "id": "77777777-7777-4777-8777-777777777777",
+  "name": "Nike Pegasus 41",
+  "retired_at": null,
+  "start_km": 0,
+  "total_km": 0,
+  "updated_at": "2026-12-09T09:31:00Z"
+ },
+ "upsertTrainingBlock_request": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "discipline_focus": null,
+  "end_date": "2027-02-01",
+  "goal": "Aerobic base + strength maintenance into race season",
+  "id": "22222222-2222-4222-8222-222222222222",
+  "name": "Base Building — Hybrid",
+  "start_date": "2026-12-07",
+  "status": "active"
+ },
+ "upsertTrainingBlock_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "discipline_focus": null,
+  "end_date": "2027-02-01",
+  "goal": "Aerobic base + strength maintenance into race season",
+  "id": "22222222-2222-4222-8222-222222222222",
+  "name": "Base Building — Hybrid",
+  "start_date": "2026-12-07",
+  "status": "active",
+  "updated_at": "2026-12-09T09:31:00Z"
+ },
+ "upsertTrainingBlock_response201": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "discipline_focus": null,
+  "end_date": "2027-02-01",
+  "goal": "Aerobic base + strength maintenance into race season",
+  "id": "22222222-2222-4222-8222-222222222222",
+  "name": "Base Building — Hybrid",
+  "start_date": "2026-12-07",
+  "status": "active",
+  "updated_at": "2026-12-09T09:31:00Z"
+ },
+ "upsertWorkoutExercise_request": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "exercise_id": "44444444-4444-4444-8444-444444444444",
+  "id": "a1111111-1111-4111-8111-111111111111",
+  "order_index": 0,
+  "rest_sec": 180,
+  "superset_group": null,
+  "target_rep_max": 8,
+  "target_rep_min": 6,
+  "target_rir": 1,
+  "target_sets": 4,
+  "workout_id": "33333333-3333-4333-8333-333333333333",
+  "workout_sets": [
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:10:00Z",
+    "id": "b1111111-1111-4111-8111-111111111111",
+    "reps": 10,
+    "rir": null,
+    "set_index": 0,
+    "set_type": "warmup",
+    "weight_kg": 20,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:15:00Z",
+    "id": "b2222222-2222-4222-8222-222222222222",
+    "reps": 8,
+    "rir": 2,
+    "set_index": 1,
+    "set_type": "working",
+    "weight_kg": 60,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:20:00Z",
+    "id": "b3333333-3333-4333-8333-333333333333",
+    "reps": 8,
+    "rir": 1,
+    "set_index": 2,
+    "set_type": "working",
+    "weight_kg": 60,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:25:00Z",
+    "id": "b4444444-4444-4444-8444-444444444444",
+    "reps": 6,
+    "rir": 0,
+    "set_index": 3,
+    "set_type": "working",
+    "weight_kg": 62.5,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   }
+  ]
+ },
+ "upsertWorkoutExercise_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "exercise_id": "44444444-4444-4444-8444-444444444444",
+  "id": "a1111111-1111-4111-8111-111111111111",
+  "order_index": 0,
+  "rest_sec": 180,
+  "superset_group": null,
+  "target_rep_max": 8,
+  "target_rep_min": 6,
+  "target_rir": 1,
+  "target_sets": 4,
+  "updated_at": "2026-12-09T09:31:00Z",
+  "workout_id": "33333333-3333-4333-8333-333333333333",
+  "workout_sets": [
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:10:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "id": "b1111111-1111-4111-8111-111111111111",
+    "reps": 10,
+    "rir": null,
+    "set_index": 0,
+    "set_type": "warmup",
+    "updated_at": "2026-12-09T09:31:00Z",
+    "weight_kg": 20,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:15:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "id": "b2222222-2222-4222-8222-222222222222",
+    "reps": 8,
+    "rir": 2,
+    "set_index": 1,
+    "set_type": "working",
+    "updated_at": "2026-12-09T09:31:00Z",
+    "weight_kg": 60,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:20:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "id": "b3333333-3333-4333-8333-333333333333",
+    "reps": 8,
+    "rir": 1,
+    "set_index": 2,
+    "set_type": "working",
+    "updated_at": "2026-12-09T09:31:00Z",
+    "weight_kg": 60,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:25:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "id": "b4444444-4444-4444-8444-444444444444",
+    "reps": 6,
+    "rir": 0,
+    "set_index": 3,
+    "set_type": "working",
+    "updated_at": "2026-12-09T09:31:00Z",
+    "weight_kg": 62.5,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   }
+  ]
+ },
+ "upsertWorkoutExercise_response201": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "exercise_id": "44444444-4444-4444-8444-444444444444",
+  "id": "a1111111-1111-4111-8111-111111111111",
+  "order_index": 0,
+  "rest_sec": 180,
+  "superset_group": null,
+  "target_rep_max": 8,
+  "target_rep_min": 6,
+  "target_rir": 1,
+  "target_sets": 4,
+  "updated_at": "2026-12-09T09:31:00Z",
+  "workout_id": "33333333-3333-4333-8333-333333333333",
+  "workout_sets": [
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:10:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "id": "b1111111-1111-4111-8111-111111111111",
+    "reps": 10,
+    "rir": null,
+    "set_index": 0,
+    "set_type": "warmup",
+    "updated_at": "2026-12-09T09:31:00Z",
+    "weight_kg": 20,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:15:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "id": "b2222222-2222-4222-8222-222222222222",
+    "reps": 8,
+    "rir": 2,
+    "set_index": 1,
+    "set_type": "working",
+    "updated_at": "2026-12-09T09:31:00Z",
+    "weight_kg": 60,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:20:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "id": "b3333333-3333-4333-8333-333333333333",
+    "reps": 8,
+    "rir": 1,
+    "set_index": 2,
+    "set_type": "working",
+    "updated_at": "2026-12-09T09:31:00Z",
+    "weight_kg": 60,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "completed_at": "2026-12-09T08:25:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "id": "b4444444-4444-4444-8444-444444444444",
+    "reps": 6,
+    "rir": 0,
+    "set_index": 3,
+    "set_type": "working",
+    "updated_at": "2026-12-09T09:31:00Z",
+    "weight_kg": 62.5,
+    "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+   }
+  ]
+ },
+ "upsertWorkoutSet_request": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "completed_at": "2026-12-09T08:15:00Z",
+  "id": "b2222222-2222-4222-8222-222222222222",
+  "reps": 8,
+  "rir": 2,
+  "set_index": 1,
+  "set_type": "working",
+  "weight_kg": 60,
+  "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+ },
+ "upsertWorkoutSet_response200": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "completed_at": "2026-12-09T08:15:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "id": "b2222222-2222-4222-8222-222222222222",
+  "reps": 8,
+  "rir": 2,
+  "set_index": 1,
+  "set_type": "working",
+  "updated_at": "2026-12-09T09:31:00Z",
+  "weight_kg": 60,
+  "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+ },
+ "upsertWorkoutSet_response201": {
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "completed_at": "2026-12-09T08:15:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "id": "b2222222-2222-4222-8222-222222222222",
+  "reps": 8,
+  "rir": 2,
+  "set_index": 1,
+  "set_type": "working",
+  "updated_at": "2026-12-09T09:31:00Z",
+  "weight_kg": 60,
+  "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+ },
+ "upsertWorkoutTelemetry_request": {
+  "avg_hr": 152,
+  "avg_pace_sec_km": 312,
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "distance_m": 10042.0,
+  "elevation_gain_m": 85,
+  "id": "e1111111-1111-4111-8111-111111111111",
+  "route_polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`X",
+  "splits": [
+   {
+    "avg_hr": 158,
+    "avg_pace_sec_km": 250,
+    "distance_m": 1000,
+    "duration_sec": 250,
+    "index": 0
+   }
+  ]
+ },
+ "upsertWorkout_request_liftWorkout": {
+  "block_id": "22222222-2222-4222-8222-222222222222",
+  "brick_legs": [],
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "discipline": "lift",
+  "duration_sec": 3600,
+  "ended_at": "2026-12-09T09:05:00Z",
+  "endurance_steps": [],
+  "external_id": null,
+  "external_source": null,
+  "id": "33333333-3333-4333-8333-333333333333",
+  "notes": "Felt strong; bench top set moved well.",
+  "rpe": 8,
+  "scheduled_date": "2026-12-09",
+  "shoe_id": null,
+  "started_at": "2026-12-09T08:05:00Z",
+  "status": "completed",
+  "title": "Upper Body Strength",
+  "workout_exercises": [
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "exercise_id": "44444444-4444-4444-8444-444444444444",
+    "id": "a1111111-1111-4111-8111-111111111111",
+    "order_index": 0,
+    "rest_sec": 180,
+    "superset_group": null,
+    "target_rep_max": 8,
+    "target_rep_min": 6,
+    "target_rir": 1,
+    "target_sets": 4,
+    "workout_id": "33333333-3333-4333-8333-333333333333",
+    "workout_sets": [
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:10:00Z",
+      "id": "b1111111-1111-4111-8111-111111111111",
+      "reps": 10,
+      "rir": null,
+      "set_index": 0,
+      "set_type": "warmup",
+      "weight_kg": 20,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:15:00Z",
+      "id": "b2222222-2222-4222-8222-222222222222",
+      "reps": 8,
+      "rir": 2,
+      "set_index": 1,
+      "set_type": "working",
+      "weight_kg": 60,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:20:00Z",
+      "id": "b3333333-3333-4333-8333-333333333333",
+      "reps": 8,
+      "rir": 1,
+      "set_index": 2,
+      "set_type": "working",
+      "weight_kg": 60,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:25:00Z",
+      "id": "b4444444-4444-4444-8444-444444444444",
+      "reps": 6,
+      "rir": 0,
+      "set_index": 3,
+      "set_type": "working",
+      "weight_kg": 62.5,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     }
+    ]
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "exercise_id": "66666666-6666-4666-8666-666666666666",
+    "id": "a2222222-2222-4222-8222-222222222222",
+    "order_index": 1,
+    "rest_sec": 120,
+    "superset_group": null,
+    "target_rep_max": 12,
+    "target_rep_min": 8,
+    "target_rir": 1,
+    "target_sets": 3,
+    "workout_id": "33333333-3333-4333-8333-333333333333",
+    "workout_sets": [
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:35:00Z",
+      "id": "b5555555-5555-4555-8555-555555555555",
+      "reps": 10,
+      "rir": 2,
+      "set_index": 0,
+      "set_type": "working",
+      "weight_kg": 24,
+      "workout_exercise_id": "a2222222-2222-4222-8222-222222222222"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:40:00Z",
+      "id": "b6666666-6666-4666-8666-666666666666",
+      "reps": 9,
+      "rir": 1,
+      "set_index": 1,
+      "set_type": "working",
+      "weight_kg": 24,
+      "workout_exercise_id": "a2222222-2222-4222-8222-222222222222"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:45:00Z",
+      "id": "b7777777-7777-4777-8777-777777777777",
+      "reps": 8,
+      "rir": 0,
+      "set_index": 2,
+      "set_type": "working",
+      "weight_kg": 24,
+      "workout_exercise_id": "a2222222-2222-4222-8222-222222222222"
+     }
+    ]
+   }
+  ]
+ },
+ "upsertWorkout_request_structuredRun": {
+  "block_id": "22222222-2222-4222-8222-222222222222",
+  "client_updated_at": "2026-12-09T06:58:00Z",
+  "discipline": "run",
+  "duration_sec": null,
+  "ended_at": null,
+  "endurance_steps": [
+   {
+    "client_updated_at": "2026-12-09T06:58:00Z",
+    "hr_zone": "Z2",
+    "id": "c1111111-1111-4111-8111-111111111111",
+    "pace_max_sec_km": 360,
+    "pace_min_sec_km": 330,
+    "step_index": 0,
+    "step_type": "warmup",
+    "target_type": "time",
+    "target_value": 600,
+    "workout_id": "55555555-5555-4555-8555-555555555555"
+   },
+   {
+    "client_updated_at": "2026-12-09T06:58:00Z",
+    "hr_zone": null,
+    "id": "c2222222-2222-4222-8222-222222222222",
+    "pace_max_sec_km": 255,
+    "pace_min_sec_km": 240,
+    "step_index": 1,
+    "step_type": "interval",
+    "target_type": "distance",
+    "target_value": 1000,
+    "workout_id": "55555555-5555-4555-8555-555555555555"
+   },
+   {
+    "client_updated_at": "2026-12-09T06:58:00Z",
+    "hr_zone": "Z1",
+    "id": "c3333333-3333-4333-8333-333333333333",
+    "pace_max_sec_km": 420,
+    "pace_min_sec_km": 360,
+    "step_index": 2,
+    "step_type": "recovery",
+    "target_type": "time",
+    "target_value": 120,
+    "workout_id": "55555555-5555-4555-8555-555555555555"
+   },
+   {
+    "client_updated_at": "2026-12-09T06:58:00Z",
+    "hr_zone": null,
+    "id": "c4444444-4444-4444-8444-444444444444",
+    "pace_max_sec_km": 255,
+    "pace_min_sec_km": 240,
+    "step_index": 3,
+    "step_type": "interval",
+    "target_type": "distance",
+    "target_value": 1000,
+    "workout_id": "55555555-5555-4555-8555-555555555555"
+   },
+   {
+    "client_updated_at": "2026-12-09T06:58:00Z",
+    "hr_zone": "Z1",
+    "id": "c5555555-5555-4555-8555-555555555555",
+    "pace_max_sec_km": 420,
+    "pace_min_sec_km": 360,
+    "step_index": 4,
+    "step_type": "recovery",
+    "target_type": "time",
+    "target_value": 120,
+    "workout_id": "55555555-5555-4555-8555-555555555555"
+   },
+   {
+    "client_updated_at": "2026-12-09T06:58:00Z",
+    "hr_zone": null,
+    "id": "c6666666-6666-4666-8666-666666666666",
+    "pace_max_sec_km": 255,
+    "pace_min_sec_km": 240,
+    "step_index": 5,
+    "step_type": "interval",
+    "target_type": "distance",
+    "target_value": 1000,
+    "workout_id": "55555555-5555-4555-8555-555555555555"
+   },
+   {
+    "client_updated_at": "2026-12-09T06:58:00Z",
+    "hr_zone": "Z1",
+    "id": "c7777777-7777-4777-8777-777777777777",
+    "pace_max_sec_km": 420,
+    "pace_min_sec_km": 360,
+    "step_index": 6,
+    "step_type": "recovery",
+    "target_type": "time",
+    "target_value": 120,
+    "workout_id": "55555555-5555-4555-8555-555555555555"
+   },
+   {
+    "client_updated_at": "2026-12-09T06:58:00Z",
+    "hr_zone": null,
+    "id": "c8888888-8888-4888-8888-888888888888",
+    "pace_max_sec_km": 255,
+    "pace_min_sec_km": 240,
+    "step_index": 7,
+    "step_type": "interval",
+    "target_type": "distance",
+    "target_value": 1000,
+    "workout_id": "55555555-5555-4555-8555-555555555555"
+   },
+   {
+    "client_updated_at": "2026-12-09T06:58:00Z",
+    "hr_zone": "Z1",
+    "id": "c9999999-9999-4999-8999-999999999999",
+    "pace_max_sec_km": 420,
+    "pace_min_sec_km": 360,
+    "step_index": 8,
+    "step_type": "recovery",
+    "target_type": "time",
+    "target_value": 120,
+    "workout_id": "55555555-5555-4555-8555-555555555555"
+   },
+   {
+    "client_updated_at": "2026-12-09T06:58:00Z",
+    "hr_zone": null,
+    "id": "caaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "pace_max_sec_km": 255,
+    "pace_min_sec_km": 240,
+    "step_index": 9,
+    "step_type": "interval",
+    "target_type": "distance",
+    "target_value": 1000,
+    "workout_id": "55555555-5555-4555-8555-555555555555"
+   },
+   {
+    "client_updated_at": "2026-12-09T06:58:00Z",
+    "hr_zone": "Z1",
+    "id": "cbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "pace_max_sec_km": 420,
+    "pace_min_sec_km": 360,
+    "step_index": 10,
+    "step_type": "cooldown",
+    "target_type": "time",
+    "target_value": 600,
+    "workout_id": "55555555-5555-4555-8555-555555555555"
+   }
+  ],
+  "external_id": null,
+  "external_source": null,
+  "id": "55555555-5555-4555-8555-555555555555",
+  "notes": "Pace target 4:00–4:15/km on intervals.",
+  "rpe": null,
+  "scheduled_date": "2026-12-10",
+  "shoe_id": "77777777-7777-4777-8777-777777777777",
+  "started_at": null,
+  "status": "planned",
+  "title": "5 × 1000m Intervals",
+  "workout_exercises": []
+ },
+ "upsertWorkout_response200": {
+  "block_id": "22222222-2222-4222-8222-222222222222",
+  "brick_legs": [],
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "discipline": "lift",
+  "duration_sec": 3600,
+  "ended_at": "2026-12-09T09:05:00Z",
+  "endurance_steps": [],
+  "external_id": null,
+  "external_source": null,
+  "id": "33333333-3333-4333-8333-333333333333",
+  "notes": "Felt strong; bench top set moved well.",
+  "rpe": 8,
+  "scheduled_date": "2026-12-09",
+  "shoe_id": null,
+  "started_at": "2026-12-09T08:05:00Z",
+  "status": "completed",
+  "title": "Upper Body Strength",
+  "updated_at": "2026-12-09T09:31:00Z",
+  "workout_exercises": [
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "exercise_id": "44444444-4444-4444-8444-444444444444",
+    "id": "a1111111-1111-4111-8111-111111111111",
+    "order_index": 0,
+    "rest_sec": 180,
+    "superset_group": null,
+    "target_rep_max": 8,
+    "target_rep_min": 6,
+    "target_rir": 1,
+    "target_sets": 4,
+    "updated_at": "2026-12-09T09:31:00Z",
+    "workout_id": "33333333-3333-4333-8333-333333333333",
+    "workout_sets": [
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:10:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b1111111-1111-4111-8111-111111111111",
+      "reps": 10,
+      "rir": null,
+      "set_index": 0,
+      "set_type": "warmup",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 20,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:15:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b2222222-2222-4222-8222-222222222222",
+      "reps": 8,
+      "rir": 2,
+      "set_index": 1,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 60,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:20:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b3333333-3333-4333-8333-333333333333",
+      "reps": 8,
+      "rir": 1,
+      "set_index": 2,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 60,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:25:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b4444444-4444-4444-8444-444444444444",
+      "reps": 6,
+      "rir": 0,
+      "set_index": 3,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 62.5,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     }
+    ]
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "exercise_id": "66666666-6666-4666-8666-666666666666",
+    "id": "a2222222-2222-4222-8222-222222222222",
+    "order_index": 1,
+    "rest_sec": 120,
+    "superset_group": null,
+    "target_rep_max": 12,
+    "target_rep_min": 8,
+    "target_rir": 1,
+    "target_sets": 3,
+    "updated_at": "2026-12-09T09:31:00Z",
+    "workout_id": "33333333-3333-4333-8333-333333333333",
+    "workout_sets": [
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:35:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b5555555-5555-4555-8555-555555555555",
+      "reps": 10,
+      "rir": 2,
+      "set_index": 0,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 24,
+      "workout_exercise_id": "a2222222-2222-4222-8222-222222222222"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:40:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b6666666-6666-4666-8666-666666666666",
+      "reps": 9,
+      "rir": 1,
+      "set_index": 1,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 24,
+      "workout_exercise_id": "a2222222-2222-4222-8222-222222222222"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:45:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b7777777-7777-4777-8777-777777777777",
+      "reps": 8,
+      "rir": 0,
+      "set_index": 2,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 24,
+      "workout_exercise_id": "a2222222-2222-4222-8222-222222222222"
+     }
+    ]
+   }
+  ]
+ },
+ "upsertWorkout_response201": {
+  "block_id": "22222222-2222-4222-8222-222222222222",
+  "brick_legs": [],
+  "client_updated_at": "2026-12-09T09:30:00Z",
+  "created_at": "2026-12-09T08:05:00Z",
+  "deleted_at": null,
+  "discipline": "lift",
+  "duration_sec": 3600,
+  "ended_at": "2026-12-09T09:05:00Z",
+  "endurance_steps": [],
+  "external_id": null,
+  "external_source": null,
+  "id": "33333333-3333-4333-8333-333333333333",
+  "notes": "Felt strong; bench top set moved well.",
+  "rpe": 8,
+  "scheduled_date": "2026-12-09",
+  "shoe_id": null,
+  "started_at": "2026-12-09T08:05:00Z",
+  "status": "completed",
+  "title": "Upper Body Strength",
+  "updated_at": "2026-12-09T09:31:00Z",
+  "workout_exercises": [
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "exercise_id": "44444444-4444-4444-8444-444444444444",
+    "id": "a1111111-1111-4111-8111-111111111111",
+    "order_index": 0,
+    "rest_sec": 180,
+    "superset_group": null,
+    "target_rep_max": 8,
+    "target_rep_min": 6,
+    "target_rir": 1,
+    "target_sets": 4,
+    "updated_at": "2026-12-09T09:31:00Z",
+    "workout_id": "33333333-3333-4333-8333-333333333333",
+    "workout_sets": [
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:10:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b1111111-1111-4111-8111-111111111111",
+      "reps": 10,
+      "rir": null,
+      "set_index": 0,
+      "set_type": "warmup",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 20,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:15:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b2222222-2222-4222-8222-222222222222",
+      "reps": 8,
+      "rir": 2,
+      "set_index": 1,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 60,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:20:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b3333333-3333-4333-8333-333333333333",
+      "reps": 8,
+      "rir": 1,
+      "set_index": 2,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 60,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:25:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b4444444-4444-4444-8444-444444444444",
+      "reps": 6,
+      "rir": 0,
+      "set_index": 3,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 62.5,
+      "workout_exercise_id": "a1111111-1111-4111-8111-111111111111"
+     }
+    ]
+   },
+   {
+    "client_updated_at": "2026-12-09T09:30:00Z",
+    "created_at": "2026-12-09T08:05:00Z",
+    "deleted_at": null,
+    "exercise_id": "66666666-6666-4666-8666-666666666666",
+    "id": "a2222222-2222-4222-8222-222222222222",
+    "order_index": 1,
+    "rest_sec": 120,
+    "superset_group": null,
+    "target_rep_max": 12,
+    "target_rep_min": 8,
+    "target_rir": 1,
+    "target_sets": 3,
+    "updated_at": "2026-12-09T09:31:00Z",
+    "workout_id": "33333333-3333-4333-8333-333333333333",
+    "workout_sets": [
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:35:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b5555555-5555-4555-8555-555555555555",
+      "reps": 10,
+      "rir": 2,
+      "set_index": 0,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 24,
+      "workout_exercise_id": "a2222222-2222-4222-8222-222222222222"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:40:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b6666666-6666-4666-8666-666666666666",
+      "reps": 9,
+      "rir": 1,
+      "set_index": 1,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 24,
+      "workout_exercise_id": "a2222222-2222-4222-8222-222222222222"
+     },
+     {
+      "client_updated_at": "2026-12-09T09:30:00Z",
+      "completed_at": "2026-12-09T08:45:00Z",
+      "created_at": "2026-12-09T08:05:00Z",
+      "deleted_at": null,
+      "id": "b7777777-7777-4777-8777-777777777777",
+      "reps": 8,
+      "rir": 0,
+      "set_index": 2,
+      "set_type": "working",
+      "updated_at": "2026-12-09T09:31:00Z",
+      "weight_kg": 24,
+      "workout_exercise_id": "a2222222-2222-4222-8222-222222222222"
+     }
+    ]
+   }
+  ]
+ }
+}

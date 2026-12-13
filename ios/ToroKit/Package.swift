@@ -18,7 +18,7 @@ let package = Package(
         .testTarget(
             name: "ToroKitTests",
             dependencies: ["ToroKit"],
-            resources: [.process("run.gpx")]
+            resources: [.copy("Fixtures"), .process("run.gpx")]
         ),
     ]
 )

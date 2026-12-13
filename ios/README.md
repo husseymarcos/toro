@@ -11,7 +11,7 @@ edit the generated project by hand — edit `project.yml` and regenerate.
 |---|---|
 | `project.yml` | XcodeGen project definition (targets, schemes, settings) |
 | `Config.xcconfig` | Bundle identifiers (placeholder defaults, see below) |
-| `ToroApp/` | App target: `@main`, placeholder root view, assets, entitlements (Info.plist is generated from `project.yml`) |
+| `ToroApp/` | App target: `@main`, placeholder root view, Settings screen, assets, entitlements (Info.plist is generated from `project.yml`) |
 | `ToroWidgets/` | Widget/Live Activity extension (placeholder widget for now) |
 | `ToroKit/` | Shared Swift package for pure logic; tests run without a simulator |
 | `ToroAppTests/` | Hosted unit tests for the app target |
@@ -19,6 +19,29 @@ edit the generated project by hand — edit `project.yml` and regenerate.
 `ToroKit` is linked into both `ToroApp` and `ToroWidgets`. Activity
 attributes shared by the app and the Live Activity UI belong in ToroKit
 when the timer/run tickets add them.
+
+## Sync foundation (#28)
+
+`ToroKit` mirrors the backend contract ([ADR-0001](../docs/adr/0001-offline-sync-contract.md)):
+
+- `DTOs/` — Codable request/response types for every OpenAPI schema
+  (UUID ids, `created_at`/`updated_at`/`deleted_at`/`client_updated_at`),
+  plus RFC 3339 date coding shared by all payloads.
+- `Sync/` — the `ToroAPI` protocol and `ToroAPIClient` covering every
+  `/api/*` endpoint (idempotent PUT upserts, `updated_since` delta
+  pulls including soft-deleted rows, soft deletes, feedback patch and
+  screenshot upload, telemetry upload, progression/summary reads, and
+  the `GET /up` health check). `ServerSettingsStore` owns the server
+  URL (`UserDefaults`) and the bearer token (Keychain only, via
+  `TokenStoring`/`KeychainTokenStore`).
+- `Models/` — SwiftData `@Model` types matching the DTOs, with
+  DTO⇄model mapping and `ToroSchema.makeContainer()`.
+
+The outbox/sync loop itself is the next ticket; this layer only
+provides the models, mapping, and client it will drive. ToroKit tests
+decode the example payloads extracted from `openapi.yaml` (see
+`ToroKit/Tests/ToroKitTests/Fixtures/README.md`) and exercise the
+client through a `URLProtocol` stub.
 
 ## Prerequisites
 

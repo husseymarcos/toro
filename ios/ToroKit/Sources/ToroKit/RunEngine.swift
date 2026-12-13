@@ -1,7 +1,7 @@
 import Foundation
 
 /// Pure step state machine for a structured run. Feed it ordered
-/// `EnduranceStep`s and a stream of `RunSample`s (timestamp, cumulative
+/// `EnduranceStep`s and a stream of `RunEngineSample`s (timestamp, cumulative
 /// distance); each `ingest` returns the events to announce — step
 /// starts and endings, pace-drift cues, kilometre splits, and workout
 /// completion. GPS, audio, and UI live outside the engine.
@@ -44,8 +44,8 @@ public final class RunEngine {
     private var stepStartTime: Date?
     private var stepStartDistance = 0.0
     private var endingSoonWarned = false
-    private var samples: [RunSample] = []
-    private var lastSample: RunSample?
+    private var samples: [RunEngineSample] = []
+    private var lastSample: RunEngineSample?
     private var nextSplitKm = 1
     private var lastSplitBoundaryTime: Date?
     private var lastDrift: PaceDrift?
@@ -82,7 +82,7 @@ public final class RunEngine {
 
     /// Ingests one sample and returns the events it triggered, splits
     /// first, then step transitions, ending-soon, and pace drift.
-    public func ingest(_ sample: RunSample) -> [RunEvent] {
+    public func ingest(_ sample: RunEngineSample) -> [RunEvent] {
         guard !isFinished else { return [] }
         if let last = lastSample, sample.timestamp < last.timestamp { return [] }
 
@@ -144,13 +144,13 @@ public final class RunEngine {
         return events
     }
 
-    private func anchorStep(at sample: RunSample) {
+    private func anchorStep(at sample: RunEngineSample) {
         stepStartTime = sample.timestamp
         stepStartDistance = sample.distanceMeters
         endingSoonWarned = false
     }
 
-    private func progress(of step: EnduranceStep, at sample: RunSample) -> Double {
+    private func progress(of step: EnduranceStep, at sample: RunEngineSample) -> Double {
         switch step.targetType {
         case .time:
             return sample.timestamp.timeIntervalSince(stepStartTime ?? sample.timestamp)
@@ -159,7 +159,7 @@ public final class RunEngine {
         }
     }
 
-    private func splitEvents(from previous: RunSample, to sample: RunSample) -> [RunEvent] {
+    private func splitEvents(from previous: RunEngineSample, to sample: RunEngineSample) -> [RunEvent] {
         let segmentDistance = sample.distanceMeters - previous.distanceMeters
         guard segmentDistance > 0 else { return [] }
 
