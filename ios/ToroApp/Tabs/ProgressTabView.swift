@@ -1,4 +1,5 @@
 import SwiftUI
+import ToroKit
 
 /// Progress tab: training volume, mileage and load trends. Shell only for
 /// now — analytics land with the logger and sync tickets.
@@ -39,10 +40,12 @@ struct ProgressTabView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Color.canvas)
+        .feedbackScreen("Progress")
     }
 }
 
 #Preview {
     ProgressTabView()
+        .environment(FeedbackContext())
         .environment(\.colorScheme, .dark)
 }

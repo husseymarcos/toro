@@ -43,6 +43,11 @@ struct ContentView: View {
     // structured steps arrive with #44/#45, until then runs are free-form.
     @State private var recorder = RunRecorder()
     @State private var speaker = VoiceCoachSpeaker()
+    // Feedback quick capture (#53): persistent button below, plus an
+    // optional shake (Settings toggle) — both open the same sheet.
+    @AppStorage("feedback.shakeEnabled") private var shakeToFeedback = true
+    @State private var showingFeedback = false
+    @State private var feedbackScreenshotData: Data?
     @State private var session = RunLiveActivitySession<ActivityKitRunActivityBackend>(
         controller: RunLiveActivityController<ActivityKitRunActivityBackend>())
 
@@ -67,6 +72,26 @@ struct ContentView: View {
         .tint(Color.accent)
         .toolbarBackground(Color.surface, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
+        .overlay(alignment: .bottomTrailing) {
+            feedbackButton
+        }
+        .background {
+            if shakeToFeedback {
+                ShakeDetector { presentFeedback() }
+                    .frame(width: 1, height: 1)
+            }
+        }
+        .sheet(isPresented: $showingFeedback, onDismiss: {
+            feedbackScreenshotData = nil
+        }) {
+            FeedbackSheetView(screenshotData: feedbackScreenshotData)
+                .presentationDetents([.large])
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(for: .toroSendFeedback)
+        ) { _ in
+            presentFeedback()
+        }
         .task {
             syncEngine.start()
         }
@@ -80,6 +105,39 @@ struct ContentView: View {
             session.attach(to: recorder)
         }
     }
+
+    /// Persistent quick-capture affordance (#53), floating above the
+    /// tab bar so it is reachable mid-workout on every tab.
+    private var feedbackButton: some View {
+        Button {
+            presentFeedback()
+        } label: {
+            Image(systemName: "message.fill")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(Color.accentFg)
+                .frame(width: 52, height: 52)
+                .background(LinearGradient.glossAccent, in: Circle())
+                .overlay {
+                    Circle()
+                        .strokeBorder(Color.accentFg.opacity(0.18), lineWidth: 1)
+                }
+                .shadow(color: Color.black.opacity(0.3), radius: 10, x: 0, y: 4)
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, 16)
+        .padding(.bottom, 76)
+        .accessibilityLabel("Send feedback")
+        .accessibilityIdentifier("feedback-button")
+    }
+
+    /// Opens the feedback sheet. The screenshot is captured first,
+    /// while the reporting screen is still behind the (not yet
+    /// presented) sheet.
+    private func presentFeedback() {
+        guard !showingFeedback else { return }
+        feedbackScreenshotData = ScreenshotCapture.captureJPEGData()
+        showingFeedback = true
+    }
 }
 
 #Preview {
@@ -89,5 +147,6 @@ struct ContentView: View {
             container: try! ToroSchema.makeContainer(inMemory: true),
             apiProvider: { nil }
         ))
+        .environment(FeedbackContext())
         .environment(\.colorScheme, .dark)
 }

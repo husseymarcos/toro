@@ -1,4 +1,5 @@
 import SwiftUI
+import ToroKit
 
 /// Plan tab: the unified calendar of planned workouts. Shell only for now —
 /// the calendar and training blocks land in their own tickets.
@@ -25,10 +26,12 @@ struct PlanTabView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Color.canvas)
+        .feedbackScreen("Plan")
     }
 }
 
 #Preview {
     PlanTabView()
+        .environment(FeedbackContext())
         .environment(\.colorScheme, .dark)
 }

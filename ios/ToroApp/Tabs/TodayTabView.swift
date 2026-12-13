@@ -1,4 +1,5 @@
 import SwiftUI
+import ToroKit
 
 /// Today tab: what is on the board for today. Shell only for now — the
 /// readiness check-in and workout logger land in their own tickets. The
@@ -60,6 +61,7 @@ struct TodayTabView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Color.canvas)
+        .feedbackScreen("Today")
         .sheet(isPresented: $showingPadelLog) {
             PadelMatchLogView()
         }
@@ -73,5 +75,6 @@ struct TodayTabView: View {
         speaker.stop()
         recorder = RunRecorder()
     }
+    .environment(FeedbackContext())
     .environment(\.colorScheme, .dark)
 }

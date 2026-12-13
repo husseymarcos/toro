@@ -36,6 +36,19 @@ final class ToroAppTests: XCTestCase {
         _ = ToroEmptyState(systemImage: "sun.max.fill", title: "Empty", message: "Nothing here yet.")
     }
 
+    func testFeedbackSheetBuilds() {
+        _ = FeedbackSheetView(screenshotData: nil)
+        _ = FeedbackSheetView(screenshotData: Data([0xFF, 0xD8, 0xFF]))
+        _ = ShakeDetector {}
+    }
+
+    func testFeedbackDeviceInfoProvidesCaptureValues() {
+        XCTAssertFalse(FeedbackDeviceInfo.appVersion.isEmpty)
+        XCTAssertFalse(FeedbackDeviceInfo.appBuild.isEmpty)
+        XCTAssertFalse(FeedbackDeviceInfo.deviceModel.isEmpty)
+        XCTAssertFalse(FeedbackDeviceInfo.iosVersion.isEmpty)
+    }
+
     @MainActor
     func testSettingsViewBuilds() {
         let defaults = UserDefaults(suiteName: "ToroAppTests-\(UUID().uuidString)")!
