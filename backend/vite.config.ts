@@ -13,7 +13,14 @@ export default defineConfig({
         printWidth: 120,
         tabWidth: 4,
         singleQuote: true,
-        ignorePatterns: ['**/*.md', 'resources/views/**'],
+        // Dataset JSON (exercise seed, HTTP test fixtures) and static public files keep upstream formatting.
+        ignorePatterns: [
+            '**/*.md',
+            'resources/views/**',
+            'public/**',
+            'database/seeders/exercises.json',
+            'services/intervalsicu/testdata/**',
+        ],
     },
     plugins: lazyPlugins(() => [
         laravel({
