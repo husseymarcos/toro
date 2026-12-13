@@ -38,9 +38,13 @@ struct ContentView: View {
     @State private var selection: AppTab = .today
     // Owned here so a recording survives tab switches (#41 GPS recorder).
     // The voice coach speaker (#42) lives here too, so recorder resets
-    // stop any cue still speaking.
+    // stop any cue still speaking. The run Live Activity session (#43)
+    // lives here so recorder resets reattach it to the new recorder;
+    // structured steps arrive with #44/#45, until then runs are free-form.
     @State private var recorder = RunRecorder()
     @State private var speaker = VoiceCoachSpeaker()
+    @State private var session = RunLiveActivitySession<ActivityKitRunActivityBackend>(
+        controller: RunLiveActivityController<ActivityKitRunActivityBackend>())
 
     var body: some View {
         TabView(selection: $selection) {
@@ -70,6 +74,10 @@ struct ContentView: View {
             if phase == .active {
                 Task { await syncEngine.syncNow() }
             }
+        }
+        .onAppear { session.attach(to: recorder) }
+        .onChange(of: ObjectIdentifier(recorder)) { _, _ in
+            session.attach(to: recorder)
         }
     }
 }

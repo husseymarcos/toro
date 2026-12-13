@@ -2,9 +2,8 @@ import SwiftUI
 import WidgetKit
 import ToroKit
 
-/// Placeholder widget. Live Activities (rest timer, pocket-run lock screen)
-/// add an `ActivityConfiguration` here in their own tickets; this bundle
-/// proves the extension builds, embeds, and links ToroKit.
+/// Placeholder widget plus the run Live Activity (#43). The rest-timer
+/// Live Activity adds an `ActivityConfiguration` in its own ticket.
 struct ToroPlaceholderWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "ToroWidgets", provider: PlaceholderProvider()) { _ in
@@ -27,5 +26,6 @@ struct ToroPlaceholderWidget: Widget {
 struct ToroWidgetsBundle: WidgetBundle {
     var body: some Widget {
         ToroPlaceholderWidget()
+        RunLiveActivityWidget()
     }
 }
