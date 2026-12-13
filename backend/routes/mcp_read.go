@@ -95,6 +95,14 @@ type weeklyKmOutput struct {
 	Km        float64 `json:"km" jsonschema:"completed run distance that week, in kilometres (km)"`
 }
 
+type dailyLoadOutput struct {
+	Date   string  `json:"date" jsonschema:"calendar date, YYYY-MM-DD"`
+	Stress float64 `json:"stress" jsonschema:"summed training stress that day on the TSS scale (100 = one hour at threshold effort): recorded TSS when present, else pace TSS, else session RPE x minutes / 6"`
+	ATL    float64 `json:"atl" jsonschema:"acute training load: 7-day exponentially weighted moving average of daily stress on this date (fatigue)"`
+	CTL    float64 `json:"ctl" jsonschema:"chronic training load: 42-day exponentially weighted moving average of daily stress on this date (fitness)"`
+	TSB    float64 `json:"tsb" jsonschema:"training stress balance: CTL minus ATL on this date (form)"`
+}
+
 type trainingSummaryOutput struct {
 	Days              int64              `json:"days" jsonschema:"window size in days, inclusive of today"`
 	FromDate          string             `json:"from_date" jsonschema:"first day of the window, YYYY-MM-DD"`
@@ -109,6 +117,10 @@ type trainingSummaryOutput struct {
 	AverageSoreness15 *float64           `json:"average_soreness_1_5" jsonschema:"mean soreness_1_5 (1-5 scale), null when none logged"`
 	AverageSleepHours *float64           `json:"average_sleep_hours" jsonschema:"mean sleep_hours (hours), null when none logged"`
 	ReadinessCheckins int64              `json:"readiness_checkins" jsonschema:"live readiness check-ins counted in the window"`
+	ATL               float64            `json:"atl" jsonschema:"acute training load at to_date: 7-day EWMA of daily training stress over all completed history (fatigue), on the TSS scale (100 = one hour at threshold effort)"`
+	CTL               float64            `json:"ctl" jsonschema:"chronic training load at to_date: 42-day EWMA of daily training stress over all completed history (fitness), on the TSS scale"`
+	TSB               float64            `json:"tsb" jsonschema:"training stress balance at to_date: CTL minus ATL (form), on the TSS scale"`
+	DailyTrainingLoad []dailyLoadOutput  `json:"daily_training_load" jsonschema:"one entry per day in the window, oldest first: daily training stress with ATL, CTL, and TSB folded from all prior completed history, so values do not depend on the window start"`
 }
 
 // getTrainingSummary aggregates the trailing window through the
@@ -143,6 +155,16 @@ func getTrainingSummary(ctx context.Context, _ *mcp.CallToolRequest, in training
 	if setsPerMuscle == nil {
 		setsPerMuscle = map[string]float64{}
 	}
+	dailyLoad := make([]dailyLoadOutput, 0, len(summary.DailyLoad))
+	for _, day := range summary.DailyLoad {
+		dailyLoad = append(dailyLoad, dailyLoadOutput{
+			Date:   day.Date.Format("2006-01-02"),
+			Stress: day.Stress,
+			ATL:    day.ATL,
+			CTL:    day.CTL,
+			TSB:    day.TSB,
+		})
+	}
 
 	return nil, trainingSummaryOutput{
 		Days:              summary.Days,
@@ -158,6 +180,10 @@ func getTrainingSummary(ctx context.Context, _ *mcp.CallToolRequest, in training
 		AverageSoreness15: averages.AverageSoreness15,
 		AverageSleepHours: averages.AverageSleepHours,
 		ReadinessCheckins: averages.Count,
+		ATL:               summary.ATL,
+		CTL:               summary.CTL,
+		TSB:               summary.TSB,
+		DailyTrainingLoad: dailyLoad,
 	}, nil
 }
 

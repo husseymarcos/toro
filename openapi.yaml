@@ -3816,7 +3816,9 @@ paths:
         anchor date (scheduled date, else start, end, or creation) falls inside the range; nothing is stored. Omitted
         bounds default to the twelve ISO weeks ending on the current week; the widest accepted range is two years.
         Without exercise_id, the trend follows the exercise with the most trend points in range (ties broken by
-        name, then id); null exercise fields mean no exercise has countable sets in range.'
+        name, then id); null exercise fields mean no exercise has countable sets in range. The snapshot also
+        carries daily_training_load (issue 62): one point per calendar day in the range with summed training
+        stress and ATL/CTL/TSB folded from all prior completed history.'
       parameters:
       - name: from
         in: query
@@ -3891,6 +3893,77 @@ paths:
                   workout_id: 55555555-5555-4555-8555-555555555555
                   avg_pace_sec_km: 330
                   distance_m: 10000
+                daily_training_load:
+                - date: '2026-11-30'
+                  stress: 80
+                  atl: 11.43
+                  ctl: 1.9
+                  tsb: -9.52
+                - date: '2026-12-01'
+                  stress: 0
+                  atl: 9.8
+                  ctl: 1.86
+                  tsb: -7.94
+                - date: '2026-12-02'
+                  stress: 60
+                  atl: 16.97
+                  ctl: 3.24
+                  tsb: -13.72
+                - date: '2026-12-03'
+                  stress: 0
+                  atl: 14.54
+                  ctl: 3.17
+                  tsb: -11.38
+                - date: '2026-12-04'
+                  stress: 0
+                  atl: 12.47
+                  ctl: 3.09
+                  tsb: -9.38
+                - date: '2026-12-05'
+                  stress: 105
+                  atl: 25.69
+                  ctl: 5.52
+                  tsb: -20.17
+                - date: '2026-12-06'
+                  stress: 0
+                  atl: 22.02
+                  ctl: 5.39
+                  tsb: -16.63
+                - date: '2026-12-07'
+                  stress: 90
+                  atl: 31.73
+                  ctl: 7.4
+                  tsb: -24.33
+                - date: '2026-12-08'
+                  stress: 0
+                  atl: 27.2
+                  ctl: 7.22
+                  tsb: -19.97
+                - date: '2026-12-09'
+                  stress: 0
+                  atl: 23.31
+                  ctl: 7.05
+                  tsb: -16.26
+                - date: '2026-12-10'
+                  stress: 120
+                  atl: 37.12
+                  ctl: 9.74
+                  tsb: -27.38
+                - date: '2026-12-11'
+                  stress: 0
+                  atl: 31.82
+                  ctl: 9.51
+                  tsb: -22.31
+                - date: '2026-12-12'
+                  stress: 45
+                  atl: 33.7
+                  ctl: 10.35
+                  tsb: -23.35
+                - date: '2026-12-13'
+                  stress: 0
+                  atl: 28.89
+                  ctl: 10.11
+                  tsb: -18.78
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -6404,9 +6477,11 @@ components:
         rationale: Top set hit the top of the rep range at RIR 0; hold load and build reps toward RIR 2.
     AnalyticsSnapshot:
       type: object
-      description: Derived analytics trend snapshot (issue 59). Computed on read from live, completed workouts;
+      description: Derived analytics trend snapshot (issues 59 and 62). Computed on read from live, completed workouts;
         never stored. Per-week arrays align to `weeks` (every ISO-week Monday the range touches) and are
-        zero-filled where nothing was logged.
+        zero-filled where nothing was logged. `daily_training_load` carries one point per calendar day in the
+        range; its ATL/CTL/TSB values fold from the earliest completed history, so they do not depend on the
+        range start.
       required:
       - from
       - to
@@ -6417,6 +6492,7 @@ components:
       - e1rm_trend
       - exercises
       - easy_run_pace_trend
+      - daily_training_load
       properties:
         from:
           type: string
@@ -6473,6 +6549,11 @@ components:
           items:
             $ref: '#/components/schemas/EasyRunPacePoint'
           description: Chronological average pace of easy runs (completed runs that are not hard under the guardrails rules), with recorded distance when present.
+        daily_training_load:
+          type: array
+          items:
+            $ref: '#/components/schemas/DailyTrainingLoadPoint'
+          description: One point per calendar day in the range, oldest first (issue 62). Daily training stress on the TSS scale (recorded bike TSS when present, else pace TSS against the threshold pace, else session RPE x minutes / 6) with ATL (7-day EWMA, fatigue), CTL (42-day EWMA, fitness), and TSB (CTL minus ATL, form) folded from all prior completed history.
     WeeklyMuscleSets:
       type: object
       required:
@@ -6507,6 +6588,34 @@ components:
           additionalProperties:
             type: number
           description: Session-RPE load per discipline (`lift`, `run`, `bike`, `swim`, `brick`); every discipline is present, zero when a week has none.
+    DailyTrainingLoadPoint:
+      type: object
+      required:
+      - date
+      - stress
+      - atl
+      - ctl
+      - tsb
+      properties:
+        date:
+          type: string
+          format: date
+          description: Calendar date (YYYY-MM-DD).
+        stress:
+          type: number
+          minimum: 0
+          description: Summed training stress of the day's completed workouts, on the TSS scale (100 = one hour at threshold effort). Per workout, recorded bike TSS when present, else pace TSS (100 x hours x (threshold pace / average pace)^2) when telemetry pace and duration exist, else session RPE load normalized as minutes x RPE / 6.
+        atl:
+          type: number
+          minimum: 0
+          description: Acute training load (fatigue) after folding this day in; 7-day exponentially weighted moving average of daily stress, seeded at zero before the first completed history.
+        ctl:
+          type: number
+          minimum: 0
+          description: Chronic training load (fitness) after folding this day in; 42-day exponentially weighted moving average of daily stress, seeded the same way.
+        tsb:
+          type: number
+          description: Training stress balance (form) after folding this day in; CTL minus ATL.
     E1RMTrendPoint:
       type: object
       required:
