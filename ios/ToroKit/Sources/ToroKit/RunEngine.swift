@@ -9,16 +9,17 @@ import Foundation
 /// Semantics:
 /// - The first sample starts step 0. Time steps complete when the
 ///   elapsed time in the step reaches the target; distance steps when
-///   the distance covered in the step does. A newly started step
-///   anchors at the sample that started it, so any overshoot in that
-///   sample counts toward the sample, not the next step.
+///   the distance covered in the step does. Step boundaries are
+///   interpolated between the straddling samples and overshoot carries
+///   into the next step, so sparse samples still finish on schedule.
 /// - Pace comes from a rolling window (default 30 s): pace over the
 ///   oldest sample still in the window to the latest sample. Drift is
-///   classified against the current step's pace range and emitted when
-///   the classification is first seen, when it changes, and again once
-///   the same classification has persisted for `driftDebounce`
-///   (default 45 s) — repeated identical cues inside that window are
-///   suppressed. Steps with no pace range never emit drift cues.
+///   classified against the current step's pace range. A cue is
+///   emitted when its classification is first seen and again once
+///   `driftDebounce` (default 45 s) has passed since that same cue
+///   last fired — identical cues never repeat inside that window, even
+///   if other cues intervened. Steps with no pace range never emit
+///   drift cues.
 /// - Splits fire at each whole kilometre of cumulative distance;
 ///   boundary times are linearly interpolated between the straddling
 ///   samples.
@@ -48,8 +49,7 @@ public final class RunEngine {
     private var lastSample: RunEngineSample?
     private var nextSplitKm = 1
     private var lastSplitBoundaryTime: Date?
-    private var lastDrift: PaceDrift?
-    private var lastDriftTime: Date?
+    private var lastEmissionByDrift: [PaceDrift: Date] = [:]
 
     public private(set) var isFinished = false
 
@@ -119,6 +119,7 @@ public final class RunEngine {
             events.append(contentsOf: splitEvents(from: previous, to: sample))
         }
 
+        let previousSample = lastSample ?? sample
         samples.append(sample)
         pruneWindow(to: sample.timestamp)
         lastSample = sample
@@ -131,7 +132,10 @@ public final class RunEngine {
                 events.append(.finished)
                 break
             }
-            anchorStep(at: sample)
+            let anchor = interpolatedAnchor(completed: step, previous: previousSample, current: sample)
+            stepStartTime = anchor.time
+            stepStartDistance = anchor.distance
+            endingSoonWarned = false
             events.append(.stepStarted(steps[stepPosition]))
         }
         if isFinished { return events }
@@ -149,12 +153,11 @@ public final class RunEngine {
         }
 
         if let step = currentStep, let drift = driftClassification(for: step) {
-            let debounced = drift == lastDrift
-                && lastDriftTime.map { sample.timestamp.timeIntervalSince($0) < driftDebounce } ?? false
+            let debounced = lastEmissionByDrift[drift]
+                .map { sample.timestamp.timeIntervalSince($0) < driftDebounce } ?? false
             if !debounced {
                 events.append(.paceDrift(drift))
-                lastDrift = drift
-                lastDriftTime = sample.timestamp
+                lastEmissionByDrift[drift] = sample.timestamp
             }
         }
 
@@ -165,6 +168,38 @@ public final class RunEngine {
         stepStartTime = sample.timestamp
         stepStartDistance = sample.distanceMeters
         endingSoonWarned = false
+    }
+
+    /// Where a completed step's boundary falls inside the
+    /// previous-to-current sample segment, linearly interpolated. The
+    /// next step anchors there so overshoot past the boundary counts
+    /// toward it instead of being discarded.
+    private func interpolatedAnchor(
+        completed step: EnduranceStep,
+        previous: RunEngineSample,
+        current: RunEngineSample
+    ) -> (time: Date, distance: Double) {
+        switch step.targetType {
+        case .time:
+            let boundaryTime = (stepStartTime ?? current.timestamp)
+                .addingTimeInterval(step.targetValue)
+            let span = current.timestamp.timeIntervalSince(previous.timestamp)
+            guard span > 0 else { return (boundaryTime, current.distanceMeters) }
+            let fraction = min(max(
+                boundaryTime.timeIntervalSince(previous.timestamp) / span, 0), 1)
+            let distance = previous.distanceMeters
+                + fraction * (current.distanceMeters - previous.distanceMeters)
+            return (boundaryTime, distance)
+        case .distance:
+            let boundaryDistance = stepStartDistance + step.targetValue
+            let span = current.distanceMeters - previous.distanceMeters
+            guard span > 0 else { return (current.timestamp, boundaryDistance) }
+            let fraction = min(max(
+                (boundaryDistance - previous.distanceMeters) / span, 0), 1)
+            let time = previous.timestamp.addingTimeInterval(
+                fraction * current.timestamp.timeIntervalSince(previous.timestamp))
+            return (time, boundaryDistance)
+        }
     }
 
     private func progress(of step: EnduranceStep, at sample: RunEngineSample) -> Double {
