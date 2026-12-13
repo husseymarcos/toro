@@ -2,18 +2,14 @@ import SwiftUI
 import ToroKit
 
 /// Placeholder root screen. The Obsidian Ember theme and tab shell are a
-/// later ticket (#27); this only proves the app launches.
+/// later ticket (#27); for now it hosts the #41 GPS recorder controls.
 struct ContentView: View {
+    @State private var recorder = RunRecorder()
+
     var body: some View {
-        VStack(spacing: 12) {
-            Text(ToroInfo.displayName)
-                .font(.largeTitle.bold())
-            Text("Placeholder — the Toro app shell lands in a later ticket.")
-                .font(.subheadline)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
+        RunRecorderView(recorder: recorder) {
+            recorder = RunRecorder()
         }
-        .padding()
     }
 }
 
