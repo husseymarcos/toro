@@ -1,7 +1,7 @@
 // Package auth holds Toro's web session login handlers.
 //
-// The login and dashboard pages are Inertia pages on the design system; the
-// full desktop shell (#54) replaces the dashboard without changing the routes.
+// The login page is public; the dashboard lands inside the authenticated
+// app layout (handlers/app) after sign-in.
 package auth
 
 import (
@@ -10,8 +10,6 @@ import (
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
-
-	"app/models"
 )
 
 type loginForm struct {
@@ -55,12 +53,8 @@ func Logout(r *web.Request) *web.Response {
 	return web.RedirectRoute("login")
 }
 
-// Dashboard is the protected landing page after sign-in.
-func Dashboard(r *web.Request) *web.Response {
-	email := ""
-	if user := models.CurrentUser(r); user != nil {
-		email = user.Email
-	}
-
-	return inertia.Render("Dashboard", inertia.Props{"email": email})
+// Dashboard is the protected landing page after sign-in. The signed-in
+// user's email arrives as a shared prop (see bootstrap share).
+func Dashboard(*web.Request) *web.Response {
+	return inertia.Render("Dashboard", nil)
 }

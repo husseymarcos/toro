@@ -9,6 +9,7 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
+	apppages "app/handlers/app"
 	webauth "app/handlers/auth"
 	"app/handlers/designsystem"
 	"app/handlers/welcome"
@@ -31,6 +32,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 
 	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
 		route.Get("/dashboard", webauth.Dashboard).Name("dashboard")
+		route.Get("/calendar", apppages.Calendar).Name("calendar")
+		route.Get("/plans", apppages.Plans).Name("plans")
+		route.Get("/analytics", apppages.Analytics).Name("analytics")
+		route.Get("/feedback", apppages.Feedback).Name("feedback")
 		route.Post("/logout", webauth.Logout).Name("logout")
 	})
 

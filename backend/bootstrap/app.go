@@ -127,8 +127,14 @@ func postgresDatabaseURL(env *config.Env) string {
 }
 
 func share(r *web.Request) (inertia.Props, error) {
+	email := ""
+	if user := models.CurrentUser(r); user != nil {
+		email = user.Email
+	}
+
 	return inertia.Props{
 		"name":   config.From(r).App.Name,
 		"status": r.Session().Get("status"),
+		"email":  email,
 	}, nil
 }
