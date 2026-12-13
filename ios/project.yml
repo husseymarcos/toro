@@ -32,7 +32,7 @@ targets:
         CFBundleDisplayName: Toro
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        # Background GPS recording (#41) and spoken coaching cues (#40).
+        # Background GPS recording (#41) and spoken coaching cues (#42).
         UIBackgroundModes:
           - audio
           - location
