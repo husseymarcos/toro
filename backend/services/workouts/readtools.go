@@ -48,6 +48,14 @@ type TrainingSummary struct {
 	RunCount      int64
 	RunKm         float64
 	WeeklyKmTrend []WeeklyKm
+
+	// ATL, CTL, and TSB at To, folded from the earliest
+	// completed history (not just the window), and the daily
+	// load series trimmed to [From, To] (#62).
+	ATL       float64
+	CTL       float64
+	TSB       float64
+	DailyLoad []DailyLoad
 }
 
 // mondayOf returns the Monday of d's ISO week.
@@ -72,6 +80,7 @@ func (s *Service) TrainingSummary(ctx context.Context, days int64) (TrainingSumm
 		To:            to,
 		SetsPerMuscle: map[string]float64{},
 		WeeklyKmTrend: []WeeklyKm{},
+		DailyLoad:     []DailyLoad{},
 	}
 
 	rows, err := models.Query[models.Workout]().
@@ -167,6 +176,15 @@ func (s *Service) TrainingSummary(ctx context.Context, days int64) (TrainingSumm
 			Km:        kmByWeek[week],
 		})
 	}
+
+	load, err := s.trainingLoad(ctx, rows, from, to)
+	if err != nil {
+		return TrainingSummary{}, err
+	}
+	summary.ATL = load.ATL
+	summary.CTL = load.CTL
+	summary.TSB = load.TSB
+	summary.DailyLoad = load.Daily
 
 	return summary, nil
 }

@@ -24,6 +24,15 @@ type analyticsBody struct {
 	E1RMTrend          []analyticsE1RMObs   `json:"e1rm_trend"`
 	Exercises          []analyticsExObs     `json:"exercises"`
 	EasyRunPaceTrend   []analyticsPaceObs   `json:"easy_run_pace_trend"`
+	DailyTrainingLoad  []analyticsDailyObs  `json:"daily_training_load"`
+}
+
+type analyticsDailyObs struct {
+	Date   string  `json:"date"`
+	Stress float64 `json:"stress"`
+	ATL    float64 `json:"atl"`
+	CTL    float64 `json:"ctl"`
+	TSB    float64 `json:"tsb"`
 }
 
 type analyticsMuscleObs struct {
@@ -387,6 +396,79 @@ func TestAnalyticsDefaultsAndEmptySnapshot(t *testing.T) {
 	if len(body.E1RMTrend) != 0 || len(body.Exercises) != 0 || len(body.EasyRunPaceTrend) != 0 {
 		t.Errorf("empty snapshot trends = %v / %v / %v, want all empty", body.E1RMTrend, body.Exercises, body.EasyRunPaceTrend)
 	}
+}
+
+// trainingLoadWorkout writes one completed (or planned) session
+// for the #62 daily-load fixture, with the stress sources each
+// discipline carries: recorded TSS for the bike, telemetry pace
+// (added separately) for the run, session RPE for the lifts.
+func trainingLoadWorkout(t *testing.T, client *laraveltest.Client, id, discipline, status, scheduled string, durationSec *int64, rpe, bikeTSS *float64) {
+	t.Helper()
+	analyticsCreate(t, client, &models.Workout{
+		ID:              uuid.MustParse(id),
+		Discipline:      discipline,
+		Title:           "Load " + discipline + " " + id[:8],
+		ScheduledDate:   analyticsDate(scheduled),
+		Status:          status,
+		DurationSec:     durationSec,
+		RPE:             rpe,
+		BikeTSS:         bikeTSS,
+		ClientUpdatedAt: time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC),
+	})
+}
+
+// TestAnalyticsDailyTrainingLoad checks the #62 load series
+// against a hand-computed fixture. Stresses by day: 2026-11-23
+// lift 60x8/6 = 80 (pre-range warm-up), 2026-11-30 bike recorded
+// TSS 100, 2026-12-01 run pace TSS (360/300)^2 x 1h x 100 = 144,
+// 2026-12-02 lift 80. Folding ATL += (stress-ATL)/7 and
+// CTL += (stress-CTL)/42 from zero over 2026-11-23..29 rest days
+// gives, on 2026-11-30, ATL 18.170476309589873 and CTL
+// 3.9900509952831458; on 2026-12-02, ATL 42.410962186637455 and
+// CTL 9.054011180879234. A planned 500-TSS bike on 2026-12-01
+// never counts.
+func TestAnalyticsDailyTrainingLoad(t *testing.T) {
+	client, token := workoutsClient(t)
+
+	trainingLoadWorkout(t, client, "b1111111-1111-4111-8111-111111111111", models.DisciplineLift, models.WorkoutStatusCompleted, "2026-11-23", analyticsInt(3600), analyticsFloat(8), nil)
+	trainingLoadWorkout(t, client, "b2222222-2222-4222-8222-222222222222", models.DisciplineBike, models.WorkoutStatusCompleted, "2026-11-30", analyticsInt(3600), analyticsFloat(6), analyticsFloat(100))
+	trainingLoadWorkout(t, client, "b3333333-3333-4333-8333-333333333333", models.DisciplineRun, models.WorkoutStatusCompleted, "2026-12-01", analyticsInt(3600), analyticsFloat(5), nil)
+	analyticsTelemetry(t, client, "b3333333-3333-4333-8333-333333333333", 12000, 300)
+	trainingLoadWorkout(t, client, "b4444444-4444-4444-8444-444444444444", models.DisciplineLift, models.WorkoutStatusCompleted, "2026-12-02", analyticsInt(3600), analyticsFloat(8), nil)
+	trainingLoadWorkout(t, client, "b5555555-5555-4555-8555-555555555555", models.DisciplineBike, models.WorkoutStatusPlanned, "2026-12-01", analyticsInt(3600), analyticsFloat(6), analyticsFloat(500))
+
+	body := analyticsGet(t, client, token, "from=2026-11-30&to=2026-12-02")
+	if len(body.DailyTrainingLoad) != 3 {
+		t.Fatalf("daily_training_load = %+v, want 3 days", body.DailyTrainingLoad)
+	}
+	want := []struct {
+		date                  string
+		stress, atl, ctl, tsb float64
+	}{
+		{"2026-11-30", 100, 18.170476309589873, 3.9900509952831458, -14.180425314306726},
+		{"2026-12-01", 144, 36.146122551077035, 7.323621209681166, -28.822501341395867},
+		{"2026-12-02", 80, 42.410962186637455, 9.054011180879234, -33.356951005758226},
+	}
+	for i, w := range want {
+		day := body.DailyTrainingLoad[i]
+		if day.Date != w.date {
+			t.Errorf("daily_training_load[%d].date = %s, want %s", i, day.Date, w.date)
+		}
+		summaryClose(t, "stress "+w.date, day.Stress, w.stress)
+		summaryClose(t, "atl "+w.date, day.ATL, w.atl)
+		summaryClose(t, "ctl "+w.date, day.CTL, w.ctl)
+		summaryClose(t, "tsb "+w.date, day.TSB, w.tsb)
+	}
+
+	// The same 2026-11-30 values appear when the range starts
+	// earlier: pre-range history warms the EWMA up, so a wider
+	// window never changes a day's load.
+	wide := analyticsGet(t, client, token, "from=2026-11-23&to=2026-12-02")
+	if len(wide.DailyTrainingLoad) != 10 {
+		t.Fatalf("wide daily_training_load = %d days, want 10", len(wide.DailyTrainingLoad))
+	}
+	summaryClose(t, "wide-window 2026-11-30 atl", wide.DailyTrainingLoad[7].ATL, 18.170476309589873)
+	summaryClose(t, "wide-window 2026-12-02 ctl", wide.DailyTrainingLoad[9].CTL, 9.054011180879234)
 }
 
 func TestAnalyticsRequiresAuth(t *testing.T) {

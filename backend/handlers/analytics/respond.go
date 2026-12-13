@@ -27,6 +27,15 @@ type Response struct {
 	E1RMTrend          []e1rmTrendPointResp `json:"e1rm_trend"`
 	Exercises          []exerciseOptionResp `json:"exercises"`
 	EasyRunPaceTrend   []easyPacePointResp  `json:"easy_run_pace_trend"`
+	DailyTrainingLoad  []dailyLoadResp      `json:"daily_training_load"`
+}
+
+type dailyLoadResp struct {
+	Date   date.Date `json:"date"`
+	Stress float64   `json:"stress"`
+	ATL    float64   `json:"atl"`
+	CTL    float64   `json:"ctl"`
+	TSB    float64   `json:"tsb"`
 }
 
 type muscleSetsWeekResp struct {
@@ -117,6 +126,17 @@ func DTO(snapshot workoutsvc.Analytics) Response {
 		})
 	}
 
+	dailyLoad := make([]dailyLoadResp, 0, len(snapshot.DailyTrainingLoad))
+	for _, day := range snapshot.DailyTrainingLoad {
+		dailyLoad = append(dailyLoad, dailyLoadResp{
+			Date:   day.Date,
+			Stress: day.Stress,
+			ATL:    day.ATL,
+			CTL:    day.CTL,
+			TSB:    day.TSB,
+		})
+	}
+
 	weeks := snapshot.Weeks
 	if weeks == nil {
 		weeks = []date.Date{}
@@ -134,5 +154,6 @@ func DTO(snapshot workoutsvc.Analytics) Response {
 		E1RMTrend:          trend,
 		Exercises:          exercises,
 		EasyRunPaceTrend:   easyPace,
+		DailyTrainingLoad:  dailyLoad,
 	}
 }

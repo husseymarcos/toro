@@ -85,6 +85,12 @@ type Analytics struct {
 	E1RMTrend          []E1RMTrendPoint
 	Exercises          []ExerciseOption
 	EasyRunPaceTrend   []EasyPacePoint
+	// DailyTrainingLoad is one point per calendar day in
+	// [From, To]: summed training stress (recorded TSS, else
+	// pace TSS, else normalized session RPE) with ATL/CTL/TSB
+	// folded from the earliest completed history, so values at
+	// a date do not depend on the queried range start (#62).
+	DailyTrainingLoad []DailyLoad
 }
 
 // ResolveAnalyticsRange fills omitted bounds with the default
@@ -201,6 +207,7 @@ func (s *Service) Analytics(ctx context.Context, from, to date.Date, exerciseID 
 		E1RMTrend:          []E1RMTrendPoint{},
 		Exercises:          []ExerciseOption{},
 		EasyRunPaceTrend:   []EasyPacePoint{},
+		DailyTrainingLoad:  []DailyLoad{},
 	}
 	for i, week := range weeks {
 		snapshot.WeeklyLoad[i] = WeeklyLoad{
@@ -333,6 +340,12 @@ func (s *Service) Analytics(ctx context.Context, from, to date.Date, exerciseID 
 	if err := snapshot.fillE1RMTrend(ctx, exercisesByID, bestByExercise, anchorByWorkout, instantByWorkout, exerciseID); err != nil {
 		return Analytics{}, err
 	}
+
+	load, err := s.trainingLoad(ctx, rows, from, to)
+	if err != nil {
+		return Analytics{}, err
+	}
+	snapshot.DailyTrainingLoad = load.Daily
 
 	return snapshot, nil
 }

@@ -26,6 +26,13 @@ interface AnalyticsData {
         avg_pace_sec_km: number;
         distance_m: number | null;
     }>;
+    daily_training_load: Array<{
+        date: string;
+        stress: number;
+        atl: number;
+        ctl: number;
+        tsb: number;
+    }>;
 }
 
 // Chart fills come only from the semantic tokens in system.css
@@ -330,6 +337,7 @@ const Analytics: ResolvedComponent = ({ analytics }: { analytics: AnalyticsData 
     const loadTotal = analytics.weekly_load.reduce((sum, week) => sum + week.total, 0);
     const e1rmPoints = analytics.e1rm_trend;
     const latestE1RM = e1rmPoints[e1rmPoints.length - 1];
+    const latestLoad = analytics.daily_training_load?.[analytics.daily_training_load.length - 1];
     const e1rmDelta = e1rmPoints.length >= 2 ? latestE1RM.estimated_1rm_kg - e1rmPoints[0].estimated_1rm_kg : null;
 
     return (
@@ -378,6 +386,19 @@ const Analytics: ResolvedComponent = ({ analytics }: { analytics: AnalyticsData 
             <div className="mt-6 flex flex-wrap gap-x-12 gap-y-6">
                 <Stat label="Running in range" value={trimNumber(runningKmTotal)} unit="km" />
                 <Stat label="Session-RPE load" value={Math.round(loadTotal).toLocaleString()} unit="min × RPE" />
+                {latestLoad && (
+                    <>
+                        <Stat label="Fitness · CTL" value={trimNumber(latestLoad.ctl)} unit="stress/day" />
+                        <Stat label="Fatigue · ATL" value={trimNumber(latestLoad.atl)} unit="stress/day" />
+                        <Stat
+                            label="Form · TSB"
+                            value={trimNumber(latestLoad.tsb)}
+                            unit="stress/day"
+                            delta={latestLoad.tsb < 0 ? 'Fatigued' : 'Fresh'}
+                            tone={latestLoad.tsb < 0 ? 'warn' : 'ok'}
+                        />
+                    </>
+                )}
                 {latestE1RM && (
                     <Stat
                         label={`Latest e1RM · ${analytics.e1rm_exercise_name ?? ''}`}

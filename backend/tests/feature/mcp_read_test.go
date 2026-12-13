@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"uuid"
@@ -326,6 +327,16 @@ type mcpTrainingSummaryOut struct {
 	AverageSoreness15 *float64 `json:"average_soreness_1_5"`
 	AverageSleepHours *float64 `json:"average_sleep_hours"`
 	ReadinessCheckins int64    `json:"readiness_checkins"`
+	ATL               float64  `json:"atl"`
+	CTL               float64  `json:"ctl"`
+	TSB               float64  `json:"tsb"`
+	DailyTrainingLoad []struct {
+		Date   string  `json:"date"`
+		Stress float64 `json:"stress"`
+		ATL    float64 `json:"atl"`
+		CTL    float64 `json:"ctl"`
+		TSB    float64 `json:"tsb"`
+	} `json:"daily_training_load"`
 }
 
 func TestMCPGetTrainingSummaryAgainstSeededData(t *testing.T) {
@@ -420,6 +431,76 @@ func TestMCPGetTrainingSummaryAgainstSeededData(t *testing.T) {
 			t.Errorf("get_training_summary days=%v error = %q, want an invalid-days tool error", days, text)
 		}
 	}
+}
+
+// TestMCPGetTrainingSummaryTrainingLoad proves the #62 load
+// exposure over a lift-only history. Two completed lifts score
+// 60 x RPE 8 / 6 = 80 stress each, at T-9 (before the 7-day
+// window) and T-1; a planned lift at T-1 never counts. Folding
+// ATL += (stress-ATL)/7 and CTL += (stress-CTL)/42 from zero at
+// T-9 through rest days gives at T-1 ATL 14.758367449036216 and
+// CTL 3.4755486473228894, and at today (T) after one rest day
+// ATL 12.650029242031042, CTL 3.392797489053297, TSB
+// -9.257231752977745. The pre-window lift warming the scalars up
+// is what these literals prove.
+func TestMCPGetTrainingSummaryTrainingLoad(t *testing.T) {
+	ctx, cancel, _, _, seedCtx, session := mcpReadSession(t)
+	defer cancel()
+
+	duration := int64(3600)
+	rpe := 8.0
+	seedLift := func(dayOffset int, status string) {
+		scheduled := date.Of(mcpReadDay(dayOffset))
+		row := models.Workout{
+			ID:              uuid.New(),
+			Discipline:      models.DisciplineLift,
+			Title:           "Load lift",
+			ScheduledDate:   &scheduled,
+			Status:          status,
+			DurationSec:     &duration,
+			RPE:             &rpe,
+			ClientUpdatedAt: mcpReadDay(0).Add(12 * time.Hour),
+		}
+		if err := model.Create(seedCtx, &row); err != nil {
+			t.Fatalf("seed lift at T%+d: %v", dayOffset, err)
+		}
+	}
+	seedLift(-9, models.WorkoutStatusCompleted)
+	seedLift(-1, models.WorkoutStatusCompleted)
+	seedLift(-1, models.WorkoutStatusPlanned)
+
+	result := callMCPTool(t, ctx, session, "get_training_summary", map[string]any{"days": 7})
+	if result.IsError {
+		t.Fatalf("get_training_summary returned a tool error: %s", mcpToolErrorText(t, result))
+	}
+	out := decodeMCPResult[mcpTrainingSummaryOut](t, result)
+
+	mcpReadClose(t, "atl at today", out.ATL, 12.650029242031042)
+	mcpReadClose(t, "ctl at today", out.CTL, 3.392797489053297)
+	mcpReadClose(t, "tsb at today", out.TSB, -9.257231752977745)
+
+	if len(out.DailyTrainingLoad) != 7 {
+		t.Fatalf("daily_training_load = %d days, want 7", len(out.DailyTrainingLoad))
+	}
+	for i, day := range out.DailyTrainingLoad {
+		wantDate := mcpReadDayStr(-6 + i)
+		if day.Date != wantDate {
+			t.Errorf("daily_training_load[%d].date = %s, want %s", i, day.Date, wantDate)
+		}
+		wantStress := 0.0
+		if i == 5 {
+			wantStress = 80
+		}
+		mcpReadClose(t, "stress "+wantDate, day.Stress, wantStress)
+	}
+	yesterday := out.DailyTrainingLoad[5]
+	mcpReadClose(t, "atl at T-1", yesterday.ATL, 14.758367449036216)
+	mcpReadClose(t, "ctl at T-1", yesterday.CTL, 3.4755486473228894)
+	mcpReadClose(t, "tsb at T-1", yesterday.TSB, -11.282818801713328)
+	last := out.DailyTrainingLoad[6]
+	mcpReadClose(t, "daily atl at today", last.ATL, out.ATL)
+	mcpReadClose(t, "daily ctl at today", last.CTL, out.CTL)
+	mcpReadClose(t, "daily tsb at today", last.TSB, out.TSB)
 }
 
 type mcpPlanOut struct {
