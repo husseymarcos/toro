@@ -2,11 +2,13 @@ import SwiftUI
 
 /// Today tab: what is on the board for today. Shell only for now — the
 /// readiness check-in and workout logger land in their own tickets. The
-/// #41 GPS recorder controls live here until the pocket-run screen lands.
+/// #41 GPS recorder controls live here until the pocket-run screen lands,
+/// and the #79 padel match logger opens from here.
 struct TodayTabView: View {
     @ObservedObject var recorder: RunRecorder
     var speaker: VoiceCoachSpeaker
     var onNewRun: () -> Void
+    @State private var showingPadelLog = false
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -49,11 +51,18 @@ struct TodayTabView: View {
                 ToroPrimaryButton(title: "Log a workout") {
                     // Logging lands with the workout logger ticket.
                 }
+
+                ToroPrimaryButton(title: "Log padel match") {
+                    showingPadelLog = true
+                }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Color.canvas)
+        .sheet(isPresented: $showingPadelLog) {
+            PadelMatchLogView()
+        }
     }
 }
 

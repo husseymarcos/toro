@@ -3725,6 +3725,215 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/padel-matches/{id}:
+    put:
+      tags:
+      - Padel
+      operationId: upsertPadelMatch
+      summary: Create or replace a padel match
+      description: 'Idempotent upsert (ADR-0001): creates the padel match or replaces it in full. The {id} path parameter
+        must match the body''s id, otherwise the request fails validation. Server-managed `created_at`/`updated_at`/`deleted_at`
+        are not accepted; the server sets them (use DELETE to soft-delete). Conflicts resolve last-write-wins on
+        `client_updated_at`: a stale write is accepted but superseded, and the stored row is returned. Against a
+        tombstone, a strictly newer `client_updated_at` restores the row (the server clears `deleted_at`); an older
+        or equal write leaves the tombstone in place. Replaying the same request is a no-op. Completed matches
+        contribute session RPE x duration to the unified training load model (GET /api/analytics).'
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PadelMatchUpsertRequest'
+            example:
+              id: 88888888-8888-4888-8888-888888888888
+              played_date: '2026-12-07'
+              status: completed
+              duration_sec: 5400
+              rpe: 8
+              partner_name: Alex
+              opponent_names:
+              - Sam
+              - Jo
+              result: won
+              score_text: '6-3, 6-4'
+              notes: null
+              client_updated_at: '2026-12-09T09:30:00Z'
+      responses:
+        '200':
+          description: Existing padel match replaced; the stored row is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PadelMatch'
+              example:
+                id: 88888888-8888-4888-8888-888888888888
+                played_date: '2026-12-07'
+                status: completed
+                duration_sec: 5400
+                rpe: 8
+                partner_name: Alex
+                opponent_names:
+                - Sam
+                - Jo
+                result: won
+                score_text: '6-3, 6-4'
+                notes: null
+                created_at: '2026-12-09T08:05:00Z'
+                updated_at: '2026-12-09T09:31:00Z'
+                deleted_at: null
+                client_updated_at: '2026-12-09T09:30:00Z'
+        '201':
+          description: New padel match created; the stored row is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PadelMatch'
+              example:
+                id: 88888888-8888-4888-8888-888888888888
+                played_date: '2026-12-07'
+                status: completed
+                duration_sec: 5400
+                rpe: 8
+                partner_name: Alex
+                opponent_names:
+                - Sam
+                - Jo
+                result: won
+                score_text: '6-3, 6-4'
+                notes: null
+                created_at: '2026-12-09T08:05:00Z'
+                updated_at: '2026-12-09T09:31:00Z'
+                deleted_at: null
+                client_updated_at: '2026-12-09T09:30:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    get:
+      tags:
+      - Padel
+      operationId: getPadelMatch
+      summary: Get one padel match by id
+      description: Returns the stored row, including soft-deleted rows (check `deleted_at`) so clients can reconcile
+        local state. Returns 404 only when no row with that id exists.
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      responses:
+        '200':
+          description: The requested padel match.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PadelMatch'
+              example:
+                id: 88888888-8888-4888-8888-888888888888
+                played_date: '2026-12-07'
+                status: completed
+                duration_sec: 5400
+                rpe: 8
+                partner_name: Alex
+                opponent_names:
+                - Sam
+                - Jo
+                result: won
+                score_text: '6-3, 6-4'
+                notes: null
+                created_at: '2026-12-09T08:05:00Z'
+                updated_at: '2026-12-09T09:31:00Z'
+                deleted_at: null
+                client_updated_at: '2026-12-09T09:30:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+      - Padel
+      operationId: deletePadelMatch
+      summary: Soft-delete a padel match
+      description: 'Soft-deletes the padel match: on a winning delete (supplied `client_updated_at` strictly newer than
+        the stored one; server receipt time when omitted) sets `deleted_at` (tombstone), `updated_at` to now, and
+        `client_updated_at` to the mutation timestamp, then returns the row. A winning repeat delete against an
+        existing tombstone keeps the original `deleted_at` but advances `client_updated_at` and `updated_at`, so
+        an intervening PUT cannot restore the row. A stale delete (at or before the stored `client_updated_at`)
+        is a no-op returning the current row, which may still be live; a strictly newer PUT restores a tombstoned
+        row (clears `deleted_at`). Hard deletes are never sent over the API (ADR-0001). Tombstones are included
+        in delta pulls so offline clients learn about the deletion.'
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      - $ref: '#/components/parameters/ClientUpdatedAt'
+      responses:
+        '200':
+          description: Returns the current row. A stale delete leaves it unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PadelMatch'
+              example:
+                id: 88888888-8888-4888-8888-888888888888
+                played_date: '2026-12-07'
+                status: completed
+                duration_sec: 5400
+                rpe: 8
+                partner_name: Alex
+                opponent_names:
+                - Sam
+                - Jo
+                result: won
+                score_text: '6-3, 6-4'
+                notes: null
+                created_at: '2026-12-09T08:05:00Z'
+                updated_at: '2026-12-09T10:00:00Z'
+                deleted_at: '2026-12-09T10:00:00Z'
+                client_updated_at: '2026-12-09T09:30:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/padel-matches:
+    get:
+      tags:
+      - Padel
+      operationId: listPadelMatches
+      summary: List padel matches (delta pull)
+      description: 'Delta pull (ADR-0001): returns every row changed at or after `updated_since` (inclusive), soft-deleted
+        rows included. Omit `updated_since` for a full pull. Clients persist the newest `updated_at` seen, pass
+        it back on the next sync, and apply results idempotently keyed by `id` (boundary rows may repeat across
+        pulls). Single-user data set; no pagination in v1.'
+      parameters:
+      - $ref: '#/components/parameters/UpdatedSince'
+      responses:
+        '200':
+          description: Changed padel matches, including soft-deleted rows.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PadelMatch'
+              example:
+              - id: 88888888-8888-4888-8888-888888888888
+                played_date: '2026-12-07'
+                status: completed
+                duration_sec: 5400
+                rpe: 8
+                partner_name: Alex
+                opponent_names:
+                - Sam
+                - Jo
+                result: won
+                score_text: '6-3, 6-4'
+                notes: null
+                created_at: '2026-12-09T08:05:00Z'
+                updated_at: '2026-12-09T09:31:00Z'
+                deleted_at: null
+                client_updated_at: '2026-12-09T09:30:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /api/exercises/{id}/progression-suggestion:
     get:
       tags:
@@ -3871,6 +4080,7 @@ paths:
                     bike: 0
                     swim: 0
                     brick: 0
+                    padel: 0
                 - week: '2026-12-07'
                   total: 1330
                   by_discipline:
@@ -3879,6 +4089,7 @@ paths:
                     bike: 360
                     swim: 0
                     brick: 0
+                    padel: 0
                 e1rm_exercise_id: 44444444-4444-4444-8444-444444444444
                 e1rm_exercise_name: Bench Press
                 e1rm_trend:
@@ -4078,6 +4289,17 @@ components:
       - planned
       - completed
       - skipped
+    PadelMatchStatus:
+      type: string
+      enum:
+      - planned
+      - completed
+      - skipped
+    PadelMatchResult:
+      type: string
+      enum:
+      - won
+      - lost
     SwimEnvironment:
       type: string
       enum:
@@ -6410,6 +6632,175 @@ components:
           format: date-time
           description: Client-supplied write time (UTC, RFC 3339) used for last-write-wins conflict resolution.
       additionalProperties: false
+    PadelMatch:
+      type: object
+      description: 'A logged padel match (issue #79): its own synced activity, separate from workout disciplines.
+        Completed matches contribute session RPE x duration to the unified training load model.'
+      required:
+      - id
+      - played_date
+      - status
+      - created_at
+      - updated_at
+      - deleted_at
+      - client_updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Client-generated primary key (UUID). Generated by the creating client; never an auto-increment
+            id.
+        played_date:
+          type: string
+          format: date
+          description: Calendar date the match was played (YYYY-MM-DD); the training-load anchor day.
+        status:
+          $ref: '#/components/schemas/PadelMatchStatus'
+        duration_sec:
+          type:
+          - integer
+          - 'null'
+          minimum: 0
+          description: Match duration in seconds; null when unrecorded. With `rpe`, prices the session-RPE load.
+        rpe:
+          type:
+          - number
+          - 'null'
+          minimum: 1
+          maximum: 10
+          description: Session RPE (perceived effort, 1-10); null when unrecorded.
+        partner_name:
+          type:
+          - string
+          - 'null'
+          description: Doubles partner's name; null when unknown.
+        opponent_names:
+          type:
+          - array
+          - 'null'
+          items:
+            type: string
+          maxItems: 2
+          description: Opponents' names across the net (at most two); null when unknown.
+        result:
+          anyOf:
+          - $ref: '#/components/schemas/PadelMatchResult'
+          - type: 'null'
+          description: Match outcome; null when unrecorded (e.g. a planned match).
+        score_text:
+          type:
+          - string
+          - 'null'
+          description: Free-form set score as recorded by the player, e.g. "6-3, 6-4"; null when unrecorded.
+        notes:
+          type:
+          - string
+          - 'null'
+          description: Free-form notes on the match; null when none.
+        created_at:
+          type: string
+          format: date-time
+          description: Server-set creation timestamp (UTC, RFC 3339). Present in responses; not accepted on upsert.
+        updated_at:
+          type: string
+          format: date-time
+          description: Server-set last-write timestamp (UTC, RFC 3339); also the delta-pull cursor. Present in responses;
+            not accepted on upsert.
+        deleted_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Soft-delete tombstone set by DELETE; null while the row is live. Present in responses; not
+            accepted on upsert.
+        client_updated_at:
+          type: string
+          format: date-time
+          description: Client-supplied write time (UTC, RFC 3339) used for last-write-wins conflict resolution.
+      example:
+        id: 88888888-8888-4888-8888-888888888888
+        played_date: '2026-12-07'
+        status: completed
+        duration_sec: 5400
+        rpe: 8
+        partner_name: Alex
+        opponent_names:
+        - Sam
+        - Jo
+        result: won
+        score_text: '6-3, 6-4'
+        notes: null
+        created_at: '2026-12-09T08:05:00Z'
+        updated_at: '2026-12-09T09:31:00Z'
+        deleted_at: null
+        client_updated_at: '2026-12-09T09:30:00Z'
+    PadelMatchUpsertRequest:
+      type: object
+      description: 'Upsert payload for a padel match (`PUT /api/padel-matches/{id}`): writable fields plus `client_updated_at`.
+        Server-managed `created_at`/`updated_at`/`deleted_at` are excluded; the server sets them.'
+      required:
+      - id
+      - played_date
+      - status
+      - client_updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Client-generated primary key (UUID). Generated by the creating client; never an auto-increment
+            id.
+        played_date:
+          type: string
+          format: date
+          description: Calendar date the match was played (YYYY-MM-DD); the training-load anchor day.
+        status:
+          $ref: '#/components/schemas/PadelMatchStatus'
+        duration_sec:
+          type:
+          - integer
+          - 'null'
+          minimum: 0
+          description: Match duration in seconds; null when unrecorded.
+        rpe:
+          type:
+          - number
+          - 'null'
+          minimum: 1
+          maximum: 10
+          description: Session RPE (perceived effort, 1-10); null when unrecorded.
+        partner_name:
+          type:
+          - string
+          - 'null'
+          description: Doubles partner's name; null when unknown.
+        opponent_names:
+          type:
+          - array
+          - 'null'
+          items:
+            type: string
+          maxItems: 2
+          description: Opponents' names across the net (at most two); null when unknown.
+        result:
+          anyOf:
+          - $ref: '#/components/schemas/PadelMatchResult'
+          - type: 'null'
+          description: Match outcome; null when unrecorded.
+        score_text:
+          type:
+          - string
+          - 'null'
+          description: Free-form set score as recorded by the player, e.g. "6-3, 6-4"; null when unrecorded.
+        notes:
+          type:
+          - string
+          - 'null'
+          description: Free-form notes on the match; null when none.
+        client_updated_at:
+          type: string
+          format: date-time
+          description: Client-supplied write time (UTC, RFC 3339) used for last-write-wins conflict resolution.
+      additionalProperties: false
     ProgressionSuggestion:
       type: object
       description: Derived next-session targets for one exercise (double progression / RIR-based, SPEC §3.1). Computed
@@ -6582,12 +6973,12 @@ components:
         total:
           type: number
           minimum: 0
-          description: Total session-RPE load across all disciplines; sum of duration in minutes x RPE over completed workouts with both present.
+          description: Total session-RPE load across all disciplines and padel matches; sum of duration in minutes x RPE over completed workouts and padel matches with both present.
         by_discipline:
           type: object
           additionalProperties:
             type: number
-          description: Session-RPE load per discipline (`lift`, `run`, `bike`, `swim`, `brick`); every discipline is present, zero when a week has none.
+          description: Session-RPE load per activity (`lift`, `run`, `bike`, `swim`, `brick`, `padel`); every key is present, zero when a week has none. `padel` sums completed padel matches (issue #79).
     DailyTrainingLoadPoint:
       type: object
       required:
@@ -6604,7 +6995,7 @@ components:
         stress:
           type: number
           minimum: 0
-          description: Summed training stress of the day's completed workouts, on the TSS scale (100 = one hour at threshold effort). Per workout, recorded bike TSS when present, else pace TSS (100 x hours x (threshold pace / average pace)^2) when telemetry pace and duration exist, else session RPE load normalized as minutes x RPE / 6.
+          description: Summed training stress of the day's completed workouts and padel matches, on the TSS scale (100 = one hour at threshold effort). Per workout, recorded bike TSS when present, else pace TSS (100 x hours x (threshold pace / average pace)^2) when telemetry pace and duration exist, else session RPE load normalized as minutes x RPE / 6. Completed padel matches contribute the same normalized session-RPE stress on their played date.
         atl:
           type: number
           minimum: 0

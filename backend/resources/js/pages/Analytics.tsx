@@ -328,11 +328,20 @@ const Analytics: ResolvedComponent = ({ analytics }: { analytics: AnalyticsData 
         color: SERIES_COLORS[index % SERIES_COLORS.length],
         values: entry.sets,
     }));
-    const loadSeries: ChartSeries[] = DISCIPLINE_KEYS.map((discipline: Discipline, index) => ({
-        name: DISCIPLINES[discipline].label,
-        color: SERIES_COLORS[index % SERIES_COLORS.length],
-        values: analytics.weekly_load.map((week) => week.by_discipline[discipline] ?? 0),
-    }));
+    const loadSeries: ChartSeries[] = [
+        ...DISCIPLINE_KEYS.map((discipline: Discipline, index) => ({
+            name: DISCIPLINES[discipline].label,
+            color: SERIES_COLORS[index % SERIES_COLORS.length],
+            values: analytics.weekly_load.map((week) => week.by_discipline[discipline] ?? 0),
+        })),
+        // Padel is its own activity, not a workout discipline (#79);
+        // its session-RPE load rides the same weekly-load breakdown.
+        {
+            name: 'Padel',
+            color: SERIES_COLORS[DISCIPLINE_KEYS.length % SERIES_COLORS.length],
+            values: analytics.weekly_load.map((week) => week.by_discipline.padel ?? 0),
+        },
+    ];
     const runningKmTotal = analytics.weekly_running_km.reduce((sum, km) => sum + km, 0);
     const loadTotal = analytics.weekly_load.reduce((sum, week) => sum + week.total, 0);
     const e1rmPoints = analytics.e1rm_trend;
@@ -528,7 +537,7 @@ const Analytics: ResolvedComponent = ({ analytics }: { analytics: AnalyticsData 
                                 labels={analytics.weeks}
                                 series={loadSeries}
                                 formatValue={(value) => trimNumber(value, 0)}
-                                ariaLabel="Combined weekly session-RPE load by discipline"
+                                ariaLabel="Combined weekly session-RPE load by activity"
                             />
                             <Legend series={loadSeries} />
                         </>

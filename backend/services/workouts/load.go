@@ -21,6 +21,10 @@ import (
 // CTL += (stress - CTL)/42. Nothing is stored; every read folds
 // live, completed workouts from their earliest anchor, so a day's
 // ATL/CTL/TSB never depends on the requested window's start.
+// Completed padel matches (issue #79) fold into the same series:
+// their session-RPE load (minutes x RPE, normalized by
+// srpeStressDivisor) lands on the played date, so a hard match
+// shows up before the next session.
 const (
 	atlTauDays = 7
 	ctlTauDays = 42
@@ -108,6 +112,29 @@ func workoutStress(workout models.Workout, telemetry *models.EnduranceTelemetry,
 	return 0, false
 }
 
+// padelSessionLoad is one padel match's session-RPE load:
+// duration in minutes times RPE. It reports false when either
+// input is missing or non-positive, the same rule workouts use.
+func padelSessionLoad(match models.PadelMatch) (float64, bool) {
+	if match.RPE == nil || match.DurationSec == nil || *match.DurationSec <= 0 {
+		return 0, false
+	}
+
+	return float64(*match.DurationSec) / 60 * *match.RPE, true
+}
+
+// padelStress is one padel match's training stress on the TSS
+// scale: its session-RPE load normalized by srpeStressDivisor,
+// exactly like a workout scored by session RPE alone.
+func padelStress(match models.PadelMatch) (float64, bool) {
+	load, ok := padelSessionLoad(match)
+	if !ok {
+		return 0, false
+	}
+
+	return load / srpeStressDivisor, true
+}
+
 // dailyLoadSeries folds per-day stress into the ATL/CTL/TSB
 // series from start through to inclusive. Days absent from
 // stressByDay are rest days with zero stress. Both EWMAs start
@@ -139,7 +166,8 @@ func dailyLoadSeries(stressByDay map[date.Date]float64, start, to date.Date) []D
 // from the earliest counted workout's anchor (or from when none
 // precedes it), then trims to [from, to], so values at a date are
 // identical whatever window the caller asked for. Telemetry loads
-// once for the counted workouts to price pace stress.
+// once for the counted workouts to price pace stress, and live
+// padel matches fold in by the same rules (see file header).
 func (s *Service) trainingLoad(ctx context.Context, rows []models.Workout, from, to date.Date) (TrainingLoad, error) {
 	load := TrainingLoad{Daily: []DailyLoad{}}
 	if from.After(to) {
@@ -172,6 +200,29 @@ func (s *Service) trainingLoad(ctx context.Context, rows []models.Workout, from,
 	for _, row := range counted {
 		if stress, ok := workoutStress(row, telemetryByWorkout[row.ID], s.guardrails.ThresholdPaceSecKm); ok {
 			stressByDay[workoutAnchorDate(row)] += stress
+		}
+	}
+
+	// Completed padel matches contribute their normalized
+	// session-RPE stress on the played date, under the same
+	// live/completed/anchored-on-or-before rules as workouts.
+	matches, err := models.Query[models.PadelMatch]().Get(ctx)
+	if err != nil {
+		return TrainingLoad{}, err
+	}
+	for _, match := range matches {
+		if match.Status != models.PadelMatchStatusCompleted {
+			continue
+		}
+		if match.PlayedDate.After(to) {
+			continue
+		}
+		if !seenAnchor || match.PlayedDate.Before(earliest) {
+			earliest = match.PlayedDate
+			seenAnchor = true
+		}
+		if stress, ok := padelStress(match); ok {
+			stressByDay[match.PlayedDate] += stress
 		}
 	}
 

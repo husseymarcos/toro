@@ -31,8 +31,9 @@ type MuscleSetsWeek struct {
 
 // WeeklyLoad is one ISO week's combined session-RPE load:
 // duration in minutes multiplied by RPE, summed over completed
-// workouts of every discipline. ByDiscipline carries all five
-// disciplines (zero when a week has none).
+// workouts of every discipline plus completed padel matches
+// (issue #79). ByDiscipline carries all five disciplines and the
+// padel activity (zero when a week has none).
 type WeeklyLoad struct {
 	Week         date.Date
 	Total        float64
@@ -213,11 +214,12 @@ func (s *Service) Analytics(ctx context.Context, from, to date.Date, exerciseID 
 		snapshot.WeeklyLoad[i] = WeeklyLoad{
 			Week: week,
 			ByDiscipline: map[string]float64{
-				models.DisciplineLift:  0,
-				models.DisciplineRun:   0,
-				models.DisciplineBike:  0,
-				models.DisciplineSwim:  0,
-				models.DisciplineBrick: 0,
+				models.DisciplineLift:   0,
+				models.DisciplineRun:    0,
+				models.DisciplineBike:   0,
+				models.DisciplineSwim:   0,
+				models.DisciplineBrick:  0,
+				models.PadelActivityKey: 0,
 			},
 		}
 	}
@@ -346,6 +348,27 @@ func (s *Service) Analytics(ctx context.Context, from, to date.Date, exerciseID 
 		return Analytics{}, err
 	}
 	snapshot.DailyTrainingLoad = load.Daily
+
+	// Completed padel matches add their session-RPE load to the
+	// weekly totals under the padel activity key, anchored on
+	// the played date inside [from, to] like every other load.
+	matches, err := models.Query[models.PadelMatch]().Get(ctx)
+	if err != nil {
+		return Analytics{}, err
+	}
+	for _, match := range matches {
+		if match.Status != models.PadelMatchStatusCompleted {
+			continue
+		}
+		if match.PlayedDate.Before(from) || match.PlayedDate.After(to) {
+			continue
+		}
+		if matchLoad, ok := padelSessionLoad(match); ok {
+			week := &snapshot.WeeklyLoad[weekIndex[mondayOf(match.PlayedDate)]]
+			week.Total += matchLoad
+			week.ByDiscipline[models.PadelActivityKey] += matchLoad
+		}
+	}
 
 	return snapshot, nil
 }

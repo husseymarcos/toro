@@ -118,6 +118,11 @@ final class SyncEngineTests: XCTestCase {
 
     // MARK: - Acceptance: offline writes push once online
 
+    func testPadelMatchIsRegisteredForSync() {
+        XCTAssertNotNil(SyncResources.byPath["padel-matches"])
+        XCTAssertTrue(SyncResources.all.contains { $0.resourcePath == "padel-matches" })
+    }
+
     func testOfflineWritePushesOnceOnline() async throws {
         let container = try makeContainer()
         let api = FakeToroAPI()

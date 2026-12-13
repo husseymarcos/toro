@@ -46,3 +46,14 @@ public enum FeedbackCategory: String, Codable, Sendable, CaseIterable {
 public enum FeedbackStatus: String, Codable, Sendable, CaseIterable {
     case open, inProgress = "in_progress", done
 }
+
+/// A padel match's lifecycle status (issue #79): matches are their
+/// own synced activity, separate from workout disciplines.
+public enum PadelMatchStatus: String, Codable, Sendable, CaseIterable {
+    case planned, completed, skipped
+}
+
+/// A padel match's outcome.
+public enum PadelMatchResult: String, Codable, Sendable, CaseIterable {
+    case won, lost
+}

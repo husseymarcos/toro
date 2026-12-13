@@ -46,6 +46,37 @@ final class ToroAPIClientTests: XCTestCase {
         XCTAssertEqual(decodedBody.primaryMuscle, "Chest")
     }
 
+    func testUpsertPadelMatchSendsPutToPadelMatchesPath() async throws {
+        StubURLProtocol.reset { request in
+            StubURLProtocol.respond(
+                for: request, statusCode: 201,
+                body: FixtureLoader.data("upsertPadelMatch_response201"))
+        }
+        let client = makeClient()
+        var sent = try FixtureLoader.decode(
+            PadelMatchDTO.self, "upsertPadelMatch_response200")
+        sent.clientUpdatedAt = ToroJSONCoding.parseRFC3339("2026-12-09T09:30:00Z")!
+        let result = try await client.upsert(sent)
+
+        XCTAssertEqual(result.id, sent.id)
+        XCTAssertEqual(result.status, .completed)
+        XCTAssertEqual(result.opponentNames, ["Sam", "Jo"])
+
+        let request = try XCTUnwrap(StubURLProtocol.lastRequest)
+        XCTAssertEqual(request.httpMethod, "PUT")
+        XCTAssertEqual(request.url?.path,
+                       "/api/padel-matches/\(sent.id.uuidString.lowercased())")
+        let authHeader = try XCTUnwrap(request.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertTrue(authHeader.hasPrefix("Bearer "))
+        XCTAssertGreaterThan(authHeader.count, "Bearer ".count)
+        let body = try XCTUnwrap(request.httpBody)
+        let decodedBody = try ToroJSONCoding.makeDecoder()
+            .decode(PadelMatchUpsertRequest.self, from: body)
+        XCTAssertEqual(decodedBody.playedDate, CalendarDay(year: 2026, month: 12, day: 7))
+        XCTAssertEqual(decodedBody.partnerName, "Alex")
+        XCTAssertEqual(decodedBody.result, .won)
+    }
+
     func testNoAuthHeaderWhenTokenMissing() async throws {
         StubURLProtocol.reset { request in
             StubURLProtocol.respond(
