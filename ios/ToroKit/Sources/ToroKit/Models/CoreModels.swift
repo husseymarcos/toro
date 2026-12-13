@@ -462,3 +462,97 @@ extension FeedbackItem {
         dto.asUpsertRequest()
     }
 }
+
+/// One logged padel match (issue #79), synced per ADR-0001.
+@Model
+public final class PadelMatch {
+    @Attribute(.unique) public var id: UUID
+    public var playedDate: Date
+    public var status: PadelMatchStatus
+    public var durationSec: Int?
+    public var rpe: Double?
+    public var partnerName: String?
+    public var opponentNames: [String]
+    public var result: PadelMatchResult?
+    public var scoreText: String?
+    public var notes: String?
+    public var createdAt: Date
+    public var updatedAt: Date
+    public var deletedAt: Date?
+    public var clientUpdatedAt: Date
+
+    public init(
+        id: UUID, playedDate: Date, status: PadelMatchStatus,
+        durationSec: Int? = nil, rpe: Double? = nil,
+        partnerName: String? = nil, opponentNames: [String] = [],
+        result: PadelMatchResult? = nil, scoreText: String? = nil,
+        notes: String? = nil,
+        createdAt: Date? = nil, updatedAt: Date? = nil, deletedAt: Date? = nil,
+        clientUpdatedAt: Date
+    ) {
+        self.id = id
+        self.playedDate = playedDate
+        self.status = status
+        self.durationSec = durationSec
+        self.rpe = rpe
+        self.partnerName = partnerName
+        self.opponentNames = opponentNames
+        self.result = result
+        self.scoreText = scoreText
+        self.notes = notes
+        self.createdAt = createdAt ?? clientUpdatedAt
+        self.updatedAt = updatedAt ?? clientUpdatedAt
+        self.deletedAt = deletedAt
+        self.clientUpdatedAt = clientUpdatedAt
+    }
+
+    public var day: CalendarDay {
+        get { CalendarDay(date: playedDate) }
+        set { playedDate = newValue.date }
+    }
+}
+
+extension PadelMatch {
+    public convenience init(dto: PadelMatchDTO) {
+        self.init(
+            id: dto.id, playedDate: dto.playedDate.date, status: dto.status,
+            durationSec: dto.durationSec, rpe: dto.rpe,
+            partnerName: dto.partnerName,
+            opponentNames: dto.opponentNames ?? [],
+            result: dto.result, scoreText: dto.scoreText, notes: dto.notes,
+            createdAt: dto.createdAt, updatedAt: dto.updatedAt,
+            deletedAt: dto.deletedAt, clientUpdatedAt: dto.clientUpdatedAt
+        )
+    }
+
+    public func apply(dto: PadelMatchDTO) {
+        playedDate = dto.playedDate.date
+        status = dto.status
+        durationSec = dto.durationSec
+        rpe = dto.rpe
+        partnerName = dto.partnerName
+        opponentNames = dto.opponentNames ?? []
+        result = dto.result
+        scoreText = dto.scoreText
+        notes = dto.notes
+        createdAt = dto.createdAt
+        updatedAt = dto.updatedAt
+        deletedAt = dto.deletedAt
+        clientUpdatedAt = dto.clientUpdatedAt
+    }
+
+    public var dto: PadelMatchDTO {
+        PadelMatchDTO(
+            id: id, playedDate: day, status: status,
+            durationSec: durationSec, rpe: rpe,
+            partnerName: partnerName, opponentNames: opponentNames,
+            result: result, scoreText: scoreText, notes: notes,
+            createdAt: createdAt, updatedAt: updatedAt, deletedAt: deletedAt,
+            clientUpdatedAt: clientUpdatedAt
+        )
+    }
+
+    public func upsertRequest() -> PadelMatchUpsertRequest {
+        dto.asUpsertRequest()
+    }
+}

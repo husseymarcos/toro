@@ -89,6 +89,10 @@ final class ModelMappingTests: XCTestCase {
         let telemetryDTO = try FixtureLoader.decode(
             EnduranceTelemetryDTO.self, "getEnduranceTelemetry_response200")
         context.insert(EnduranceTelemetry(dto: telemetryDTO))
+
+        let padelDTO = try FixtureLoader.decode(
+            PadelMatchDTO.self, "getPadelMatch_response200")
+        context.insert(PadelMatch(dto: padelDTO))
         try context.save()
 
         let block = try XCTUnwrap(try context.fetch(FetchDescriptor<TrainingBlock>()).first)
@@ -120,6 +124,15 @@ final class ModelMappingTests: XCTestCase {
             try context.fetch(FetchDescriptor<EnduranceTelemetry>()).first)
         XCTAssertEqual(telemetry.dto.splits?.count, 2)
         XCTAssertEqual(telemetry.dto.splits?.last?.avgHr, 161)
+
+        let padel = try XCTUnwrap(
+            try context.fetch(FetchDescriptor<PadelMatch>()).first)
+        XCTAssertEqual(padel.dto.playedDate, padelDTO.playedDate)
+        XCTAssertEqual(padel.dto.status, .completed)
+        XCTAssertEqual(padel.dto.opponentNames, ["Sam", "Jo"])
+        XCTAssertEqual(padel.dto.result, .won)
+        XCTAssertEqual(padel.dto.rpe, 8)
+        XCTAssertEqual(padel.upsertRequest().id, padelDTO.id)
     }
 
     func testApplyUpdatesExistingInstance() throws {

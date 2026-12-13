@@ -21,4 +21,5 @@ var All = []db.Migration{
 	{Name: "2026_12_09_000012_add_live_date_unique_index_to_readiness_checkins_table", Run: addLiveDateUniqueIndexToReadinessCheckinsTable},
 	{Name: "2026_12_09_000013_add_triathlon_fields_to_workouts_table", Run: addTriathlonFieldsToWorkoutsTable},
 	{Name: "2026_12_09_000014_create_brick_legs_table", Run: createBrickLegsTable},
+	{Name: "2026_12_09_000015_create_padel_matches_table", Run: createPadelMatchesTable},
 }

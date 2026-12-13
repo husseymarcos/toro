@@ -499,3 +499,98 @@ public struct ShoeUpsertRequest: SyncedUpsertRequest {
         self.clientUpdatedAt = clientUpdatedAt
     }
 }
+
+/// One logged padel match (issue #79): its own synced activity,
+/// separate from workout disciplines. Completed matches feed the
+/// unified training load model with session RPE x duration.
+public struct PadelMatchDTO: SyncedResource {
+    public typealias UpsertRequest = PadelMatchUpsertRequest
+
+    public var id: UUID
+    public var playedDate: CalendarDay
+    public var status: PadelMatchStatus
+    public var durationSec: Int?
+    public var rpe: Double?
+    public var partnerName: String?
+    public var opponentNames: [String]?
+    public var result: PadelMatchResult?
+    public var scoreText: String?
+    public var notes: String?
+    public var createdAt: Date
+    public var updatedAt: Date
+    public var deletedAt: Date?
+    public var clientUpdatedAt: Date
+
+    public static let resourcePath = "padel-matches"
+
+    public init(
+        id: UUID, playedDate: CalendarDay, status: PadelMatchStatus,
+        durationSec: Int? = nil, rpe: Double? = nil,
+        partnerName: String? = nil, opponentNames: [String]? = nil,
+        result: PadelMatchResult? = nil, scoreText: String? = nil,
+        notes: String? = nil,
+        createdAt: Date, updatedAt: Date, deletedAt: Date? = nil,
+        clientUpdatedAt: Date
+    ) {
+        self.id = id
+        self.playedDate = playedDate
+        self.status = status
+        self.durationSec = durationSec
+        self.rpe = rpe
+        self.partnerName = partnerName
+        self.opponentNames = opponentNames
+        self.result = result
+        self.scoreText = scoreText
+        self.notes = notes
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.deletedAt = deletedAt
+        self.clientUpdatedAt = clientUpdatedAt
+    }
+
+    public func asUpsertRequest() -> PadelMatchUpsertRequest {
+        PadelMatchUpsertRequest(
+            id: id, playedDate: playedDate, status: status,
+            durationSec: durationSec, rpe: rpe,
+            partnerName: partnerName, opponentNames: opponentNames,
+            result: result, scoreText: scoreText, notes: notes,
+            clientUpdatedAt: clientUpdatedAt
+        )
+    }
+}
+
+public struct PadelMatchUpsertRequest: SyncedUpsertRequest {
+    public var id: UUID
+    public var playedDate: CalendarDay
+    public var status: PadelMatchStatus
+    public var durationSec: Int?
+    public var rpe: Double?
+    public var partnerName: String?
+    public var opponentNames: [String]?
+    public var result: PadelMatchResult?
+    public var scoreText: String?
+    public var notes: String?
+    public var clientUpdatedAt: Date
+
+    public static let resourcePath = "padel-matches"
+
+    public init(
+        id: UUID, playedDate: CalendarDay, status: PadelMatchStatus,
+        durationSec: Int? = nil, rpe: Double? = nil,
+        partnerName: String? = nil, opponentNames: [String]? = nil,
+        result: PadelMatchResult? = nil, scoreText: String? = nil,
+        notes: String? = nil, clientUpdatedAt: Date
+    ) {
+        self.id = id
+        self.playedDate = playedDate
+        self.status = status
+        self.durationSec = durationSec
+        self.rpe = rpe
+        self.partnerName = partnerName
+        self.opponentNames = opponentNames
+        self.result = result
+        self.scoreText = scoreText
+        self.notes = notes
+        self.clientUpdatedAt = clientUpdatedAt
+    }
+}

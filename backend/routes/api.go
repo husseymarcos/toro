@@ -10,6 +10,7 @@ import (
 	"app/handlers/exercises"
 	"app/handlers/feedback"
 	"app/handlers/gymprofiles"
+	"app/handlers/padel"
 	"app/handlers/readinesscheckins"
 	"app/handlers/shoes"
 	"app/handlers/trainingblocks"
@@ -92,6 +93,11 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Put("/endurance-steps/{id}", workouts.UpsertStep).Where("id", routing.UUID)
 		route.Get("/endurance-steps/{id}", workouts.ShowStep).Where("id", routing.UUID)
 		route.Delete("/endurance-steps/{id}", workouts.DestroyStep).Where("id", routing.UUID)
+
+		route.Get("/padel-matches", padel.List)
+		route.Put("/padel-matches/{id}", padel.Upsert).Where("id", routing.UUID)
+		route.Get("/padel-matches/{id}", padel.Show).Where("id", routing.UUID)
+		route.Delete("/padel-matches/{id}", padel.Destroy).Where("id", routing.UUID)
 
 		route.Get("/brick-legs", workouts.ListLegs)
 		route.Put("/brick-legs/{id}", workouts.UpsertLeg).Where("id", routing.UUID)

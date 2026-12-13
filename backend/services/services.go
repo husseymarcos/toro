@@ -12,6 +12,7 @@ import (
 	"app/services/guardrails"
 	"app/services/gymprofiles"
 	"app/services/intervalsicu"
+	"app/services/padel"
 	"app/services/progression"
 	"app/services/readinesscheckins"
 	"app/services/shoes"
@@ -24,6 +25,7 @@ type Services struct {
 	Feedback          *feedback.Service
 	GymProfiles       *gymprofiles.Service
 	IntervalsICU      *intervalsicu.Service
+	Padel             *padel.Service
 	Progression       *progression.Service
 	ReadinessCheckins *readinesscheckins.Service
 	Shoes             *shoes.Service
@@ -74,6 +76,7 @@ func New(env *config.Env, app *laravel.App) Services {
 		Progression: progression.New(progression.ParseIncrements(
 			env.String("PROGRESSION_INCREMENTS", ""))),
 		ReadinessCheckins: readinesscheckins.New(),
+		Padel:             padel.New(),
 		IntervalsICU:      intervalsicu.New(intervalsClient),
 		TrainingBlocks:    trainingblocks.New(guardOpts),
 		Workouts:          workouts.New(guardOpts),

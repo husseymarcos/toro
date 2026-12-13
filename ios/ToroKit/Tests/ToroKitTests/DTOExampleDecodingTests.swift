@@ -49,6 +49,30 @@ final class DTOExampleDecodingTests: XCTestCase {
         XCTAssertEqual(request.equipment?.count, 4)
     }
 
+    func testPadelMatchDecode() throws {
+        let dto = try FixtureLoader.decode(PadelMatchDTO.self, "getPadelMatch_response200")
+        XCTAssertEqual(dto.playedDate, CalendarDay(year: 2026, month: 12, day: 7))
+        XCTAssertEqual(dto.status, .completed)
+        XCTAssertEqual(dto.durationSec, 5400)
+        XCTAssertEqual(dto.rpe, 8)
+        XCTAssertEqual(dto.partnerName, "Alex")
+        XCTAssertEqual(dto.opponentNames, ["Sam", "Jo"])
+        XCTAssertEqual(dto.result, .won)
+        XCTAssertEqual(dto.scoreText, "6-3, 6-4")
+        XCTAssertNil(dto.notes)
+        XCTAssertNil(dto.deletedAt)
+
+        let list = try FixtureLoader.decode([PadelMatchDTO].self, "listPadelMatches_response200")
+        XCTAssertEqual(list.count, 1)
+        XCTAssertEqual(list.first?.id, dto.id)
+
+        let request = try FixtureLoader.decode(
+            PadelMatchUpsertRequest.self, "upsertPadelMatch_request")
+        XCTAssertEqual(request.id, dto.id)
+        XCTAssertEqual(request.opponentNames, ["Sam", "Jo"])
+        XCTAssertEqual(request.result, .won)
+    }
+
     func testWorkoutLiftDecode() throws {
         let dto = try FixtureLoader.decode(WorkoutDTO.self, "getWorkout_response200")
         XCTAssertEqual(dto.title, "Upper Body Strength")

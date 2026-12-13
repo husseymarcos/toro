@@ -66,3 +66,16 @@ const (
 	FeedbackStatusInProgress = "in_progress"
 	FeedbackStatusDone       = "done"
 )
+
+// Padel matches (issue #79) are their own synced activity, separate
+// from the workout disciplines above: they live in padel_matches,
+// not in workouts. PadelActivityKey is the load-breakdown key their
+// session-RPE load lands under in analytics weekly load.
+const (
+	PadelActivityKey          = "padel"
+	PadelMatchStatusPlanned   = "planned"
+	PadelMatchStatusCompleted = "completed"
+	PadelMatchStatusSkipped   = "skipped"
+	PadelMatchResultWon       = "won"
+	PadelMatchResultLost      = "lost"
+)
