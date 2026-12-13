@@ -1135,6 +1135,56 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/workouts/{id}/reschedule:
+    post:
+      tags:
+      - Workouts
+      operationId: rescheduleWorkout
+      summary: Move a planned workout to another day
+      description: 'Calendar drag-to-reschedule (#57): changes only `scheduled_date`; the rest of the workout aggregate
+        is untouched. The move passes the same coaching guardrails as a full upsert, evaluated on the reconciled
+        state with the vacated week as history: error-severity violations reject the move with 422
+        `guardrail_violation` (nothing is persisted) unless `override_reason` is given, and warnings return in
+        `guardrail_warnings` on the 200 response. Only planned workouts can move: completed or skipped workouts
+        answer 409 `not_reschedulable`. Conflicts resolve last-write-wins on `client_updated_at` (server receipt
+        time when omitted): a stale write is accepted but superseded, and the stored workout is returned unchanged.
+        Moving to the current day is a no-op.'
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WorkoutRescheduleRequest'
+            example:
+              scheduled_date: '2026-01-12'
+              client_updated_at: '2026-01-10T09:00:00Z'
+      responses:
+        '200':
+          description: The rescheduled workout (with any guardrail warnings from the move).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Workout'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The workout is not planned, so it cannot be rescheduled (`not_reschedulable`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Guardrail errors block the move (`guardrail_violation`); nothing was persisted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/workouts:
     get:
       tags:
@@ -4507,6 +4557,28 @@ components:
         updated_at: '2026-12-09T09:31:00Z'
         deleted_at: null
         client_updated_at: '2026-12-09T09:30:00Z'
+    WorkoutRescheduleRequest:
+      type: object
+      description: 'Reschedule payload for a workout (`POST /api/workouts/{id}/reschedule`, #57): the day to move
+        to, plus the usual sync write time and guardrail override.'
+      required:
+      - scheduled_date
+      properties:
+        scheduled_date:
+          type: string
+          format: date
+          description: New scheduled day (YYYY-MM-DD).
+        client_updated_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Client write time for last-write-wins; server receipt time when omitted.
+        override_reason:
+          type:
+          - string
+          - 'null'
+          description: When non-empty, allows a move that guardrail errors would otherwise block.
     WorkoutUpsertRequest:
       type: object
       description: 'Upsert payload for a workout (`PUT /api/workouts/{id}`): writable fields plus `client_updated_at`.

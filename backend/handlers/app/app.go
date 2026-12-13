@@ -8,11 +8,6 @@ import (
 	"go.laravel.com/web"
 )
 
-// Calendar shows the unified training timeline.
-func Calendar(*web.Request) *web.Response {
-	return inertia.Render("Calendar", nil)
-}
-
 // Plans shows the training blocks.
 func Plans(*web.Request) *web.Response {
 	return inertia.Render("Plans", nil)
