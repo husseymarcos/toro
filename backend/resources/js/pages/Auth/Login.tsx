@@ -1,6 +1,6 @@
 import { Form, Head } from '@inertiajs/react';
 
-import { Button, Card, Checkbox, Field, Input, ToroMark } from '../../components/system';
+import { Button, Card, Checkbox, FeedbackCapture, Field, Input, ToroMark } from '../../components/system';
 
 export default function Login() {
     return (
@@ -50,6 +50,8 @@ export default function Login() {
                     </Card>
                 </div>
             </main>
+
+            <FeedbackCapture />
         </>
     );
 }

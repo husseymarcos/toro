@@ -2,10 +2,11 @@
  * Toro design system components. Styles live in resources/css/system.css; every
  * component here is shown at /design-system. Screens import from this file only.
  */
-import { Link } from '@inertiajs/react';
+import { Link, useForm, usePage } from '@inertiajs/react';
 import {
     AlertTriangle,
     Bike,
+    Bug,
     Check,
     ChevronDown,
     ChevronLeft,
@@ -13,13 +14,18 @@ import {
     Dumbbell,
     Flame,
     Footprints,
+    ImagePlus,
     Info,
+    Lightbulb,
+    MessageSquare,
     Minus,
     Monitor,
     Moon,
     MoreHorizontal,
+    MousePointerClick,
     Plus,
     Repeat,
+    Sparkles,
     Sun,
     Trophy,
     Waves,
@@ -29,7 +35,9 @@ import {
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type {
     ButtonHTMLAttributes,
+    ClipboardEvent,
     ComponentType,
+    FormEvent,
     InputHTMLAttributes,
     KeyboardEvent,
     ReactNode,
@@ -926,5 +934,243 @@ export function CalendarDay({
                 })}
             </span>
         </div>
+    );
+}
+
+// Feedback quick capture: a floating button on every page for a signed-in
+// user, opening a dialog that posts to the web feedback endpoint. The
+// route is captured when the dialog opens; the server attaches the app
+// version and user agent. A successful submit lands back with a flash
+// the shell shows as a toast.
+
+export const FEEDBACK_CATEGORIES = [
+    { value: 'bug', label: 'Bug', icon: Bug },
+    { value: 'ux', label: 'UX friction', icon: MousePointerClick },
+    { value: 'idea', label: 'Idea', icon: Lightbulb },
+    { value: 'coach', label: 'Coach', icon: Sparkles },
+] as const;
+
+export type FeedbackCategory = (typeof FEEDBACK_CATEGORIES)[number]['value'];
+
+interface FeedbackFormData {
+    category: FeedbackCategory;
+    message: string;
+    route: string;
+    screenshot: File | null;
+}
+
+export function FeedbackCapture() {
+    const page = usePage<{ email?: string }>();
+    const signedIn = Boolean(page.props.email);
+    const flashMessage = typeof page.flash.feedback === 'string' ? page.flash.feedback : null;
+
+    const [open, setOpen] = useState(false);
+    const [toast, setToast] = useState<string | null>(null);
+    const [preview, setPreview] = useState<string | null>(null);
+    const dialogRef = useRef<HTMLDialogElement>(null);
+    const fileRef = useRef<HTMLInputElement>(null);
+
+    const form = useForm<FeedbackFormData>({
+        category: 'bug',
+        message: '',
+        route: '',
+        screenshot: null,
+    });
+
+    useEffect(() => {
+        if (flashMessage) setToast(flashMessage);
+    }, [flashMessage]);
+
+    useEffect(() => {
+        if (!toast) return;
+        const timer = setTimeout(() => setToast(null), 5000);
+        return () => clearTimeout(timer);
+    }, [toast]);
+
+    useEffect(() => {
+        const dialog = dialogRef.current;
+        if (!dialog) return;
+        if (open && !dialog.open) dialog.showModal();
+        if (!open && dialog.open) dialog.close();
+    }, [open]);
+
+    useEffect(() => {
+        if (!form.data.screenshot) {
+            setPreview(null);
+            return;
+        }
+        const url = URL.createObjectURL(form.data.screenshot);
+        setPreview(url);
+        return () => URL.revokeObjectURL(url);
+    }, [form.data.screenshot]);
+
+    if (!signedIn) return null;
+
+    const openDialog = () => {
+        form.setData('route', window.location.pathname);
+        setOpen(true);
+    };
+
+    const pickScreenshot = (file: File | null) => {
+        form.setData('screenshot', file);
+        if (!file && fileRef.current) fileRef.current.value = '';
+    };
+
+    const onPaste = (event: ClipboardEvent<HTMLDialogElement>) => {
+        const item = Array.from(event.clipboardData.items).find(
+            (candidate) => candidate.kind === 'file' && candidate.type.startsWith('image/'),
+        );
+        const file = item?.getAsFile();
+        if (file) {
+            event.preventDefault();
+            pickScreenshot(file);
+        }
+    };
+
+    const submit = (event: FormEvent) => {
+        event.preventDefault();
+        form.post('/feedback', {
+            forceFormData: true,
+            onSuccess: () => {
+                setOpen(false);
+                form.reset();
+                if (fileRef.current) fileRef.current.value = '';
+            },
+        });
+    };
+
+    const screenshot = form.data.screenshot;
+
+    return (
+        <>
+            {toast && (
+                <div className="pointer-events-none fixed inset-x-0 top-4 z-50 flex justify-center px-4">
+                    <Notice variant="toast" tone="ok" title={toast} onDismiss={() => setToast(null)} />
+                </div>
+            )}
+
+            <Button
+                variant="primary"
+                icon={MessageSquare}
+                className="fixed right-5 bottom-5 z-40"
+                aria-haspopup="dialog"
+                aria-expanded={open}
+                onClick={openDialog}
+            >
+                Feedback
+            </Button>
+
+            <dialog
+                ref={dialogRef}
+                className="ds-dialog"
+                aria-labelledby="feedback-dialog-title"
+                onClose={() => setOpen(false)}
+                onClick={(event) => {
+                    if (event.target === event.currentTarget) setOpen(false);
+                }}
+                onPaste={onPaste}
+            >
+                <form onSubmit={submit} className="flex flex-col gap-4 p-5">
+                    <div className="flex items-center justify-between">
+                        <h2 id="feedback-dialog-title" className="type-heading text-fg">
+                            Send feedback
+                        </h2>
+                        <IconButton icon={X} label="Close dialog" variant="ghost" onClick={() => setOpen(false)} />
+                    </div>
+
+                    <Field label="Category" error={form.errors.category}>
+                        <Select
+                            options={FEEDBACK_CATEGORIES}
+                            value={form.data.category}
+                            onChange={(value) => form.setData('category', value)}
+                            label="Category"
+                            placeholder="Choose a category"
+                        />
+                    </Field>
+
+                    <Field
+                        label="Message"
+                        htmlFor="feedback-message"
+                        error={form.errors.message}
+                        hint="What happened, and what did you expect?"
+                    >
+                        <Textarea
+                            id="feedback-message"
+                            name="message"
+                            rows={4}
+                            autoFocus
+                            placeholder="Tell us what is going on…"
+                            value={form.data.message}
+                            aria-invalid={form.errors.message ? true : undefined}
+                            onChange={(event) => form.setData('message', event.target.value)}
+                        />
+                    </Field>
+
+                    <Field
+                        label="Screenshot (optional)"
+                        error={form.errors.screenshot}
+                        hint="PNG or JPEG up to 5 MB. Paste an image with Ctrl+V or Cmd+V."
+                    >
+                        {screenshot ? (
+                            <div className="flex items-center gap-3">
+                                {preview && (
+                                    <img
+                                        src={preview}
+                                        alt=""
+                                        className="h-12 w-12 shrink-0 rounded-lg border border-line object-cover"
+                                    />
+                                )}
+                                <span className="min-w-0 flex-1">
+                                    <span className="type-body block truncate text-fg">{screenshot.name}</span>
+                                    <span className="type-caption block text-muted">
+                                        {Math.max(1, Math.round(screenshot.size / 1024))} KB
+                                    </span>
+                                </span>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    icon={X}
+                                    onClick={() => pickScreenshot(null)}
+                                >
+                                    Remove
+                                </Button>
+                            </div>
+                        ) : (
+                            <label className={buttonClass('secondary')}>
+                                <ImagePlus size={16} />
+                                Add screenshot
+                                <input
+                                    ref={fileRef}
+                                    type="file"
+                                    accept="image/png,image/jpeg"
+                                    className="sr-only"
+                                    aria-label="Add a screenshot"
+                                    onChange={(event) => pickScreenshot(event.target.files?.[0] ?? null)}
+                                />
+                            </label>
+                        )}
+                    </Field>
+
+                    <p className="type-caption text-muted">
+                        Attached automatically: this page&apos;s route, the app version, and your browser.
+                    </p>
+
+                    <div className="flex justify-end gap-2">
+                        <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+                            Cancel
+                        </Button>
+                        <Button
+                            type="submit"
+                            icon={MessageSquare}
+                            loading={form.processing}
+                            disabled={!form.data.message.trim()}
+                        >
+                            Send feedback
+                        </Button>
+                    </div>
+                </form>
+            </dialog>
+        </>
     );
 }

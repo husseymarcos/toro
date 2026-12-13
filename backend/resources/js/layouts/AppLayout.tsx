@@ -2,7 +2,7 @@ import { Form, Link, usePage } from '@inertiajs/react';
 import { CalendarDays, ChartColumn, Layers, LogOut, MessageSquare } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-import { Button, NavItem, ThemeToggle, ToroMark } from '../components/system';
+import { Button, FeedbackCapture, NavItem, ThemeToggle, ToroMark } from '../components/system';
 import type { Icon } from '../components/system';
 
 const NAV: Array<{ href: string; label: string; icon: Icon }> = [
@@ -84,6 +84,8 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
                 <main className="mx-auto w-full max-w-5xl min-w-0 px-5 py-8">{children}</main>
             </div>
+
+            <FeedbackCapture />
         </div>
     );
 }

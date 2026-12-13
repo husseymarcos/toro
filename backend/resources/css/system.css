@@ -1065,6 +1065,26 @@
         height: 13px;
     }
 
+    /* Dialogs: a glossy card slab over a dim scrim (native <dialog>). */
+    .ds-dialog {
+        width: min(480px, calc(100vw - 32px));
+        margin: auto;
+        padding: 0;
+        border: none;
+        border-radius: var(--radius-xl);
+        background: var(--card);
+        color: var(--fg);
+        box-shadow:
+            var(--shadow-card-hover),
+            0 24px 64px -16px rgb(9 9 11 / 0.35);
+    }
+    .ds-dialog::backdrop {
+        background: rgb(9 9 11 / 0.5);
+    }
+    .ds-dialog[open] {
+        animation: ds-pop 0.25s var(--ease-spring);
+    }
+
     .ds-skeleton {
         border-radius: var(--radius-sm);
         background: linear-gradient(
