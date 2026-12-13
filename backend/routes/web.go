@@ -36,6 +36,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/plans", apppages.Plans).Name("plans")
 		route.Get("/analytics", apppages.Analytics).Name("analytics")
 		route.Get("/feedback", apppages.Feedback).Name("feedback")
+		route.Post("/feedback/{id}/status", apppages.FeedbackStatus).Where("id", routing.UUID).Name("feedback.status")
+		route.Post("/feedback/{id}/notes", apppages.FeedbackNotes).Where("id", routing.UUID).Name("feedback.notes")
+		route.Post("/feedback/{id}/mirror", apppages.FeedbackMirror).Where("id", routing.UUID).Name("feedback.mirror")
+		route.Get("/feedback/{id}/screenshot", apppages.FeedbackScreenshot).Where("id", routing.UUID).Name("feedback.screenshot")
 		route.Post("/logout", webauth.Logout).Name("logout")
 	})
 

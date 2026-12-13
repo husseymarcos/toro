@@ -22,8 +22,3 @@ func Plans(*web.Request) *web.Response {
 func Analytics(*web.Request) *web.Response {
 	return inertia.Render("Analytics", nil)
 }
-
-// Feedback shows feedback logged from the iPhone app.
-func Feedback(*web.Request) *web.Response {
-	return inertia.Render("Feedback", nil)
-}
