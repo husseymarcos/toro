@@ -64,6 +64,45 @@ final class ToroAppUITests: XCTestCase {
     // itself is the first-responder `motionEnded` in
     // ShakeDetector.swift.
 
+    /// #44: with the demo run seeded, walk Plan → run detail →
+    /// builder and attach one keepAlways screenshot per screen.
+    func testRunViewerAndBuilderScreenshots() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--seed-demo-run"]
+        app.launch()
+
+        let plan = app.tabBars.buttons["Plan"]
+        XCTAssertTrue(plan.waitForExistence(timeout: 10))
+        plan.tap()
+
+        let runRow = app.staticTexts["Interval Builder"]
+        XCTAssertTrue(runRow.waitForExistence(timeout: 10))
+        settle()
+        capture(app, named: "run-plan")
+        runRow.tap()
+
+        let edit = app.navigationBars.buttons["Edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10))
+        settle()
+        capture(app, named: "run-detail")
+
+        edit.tap()
+        let save = app.navigationBars.buttons["Save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        settle(seconds: 6)
+        capture(app, named: "run-builder")
+    }
+
+    /// Screenshots taken mid-push/sheet animation show a half-
+    /// transformed view; pause briefly after each transition.
+    private func settle(seconds: TimeInterval = 1.2) {
+        let settled = expectation(description: "settle")
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+            settled.fulfill()
+        }
+        wait(for: [settled], timeout: seconds + 5)
+    }
+
     private func capture(_ app: XCUIApplication, named name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name

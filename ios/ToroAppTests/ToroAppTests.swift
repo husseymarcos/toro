@@ -65,6 +65,31 @@ final class ToroAppTests: XCTestCase {
         XCTAssertFalse(store.hasSavedToken)
     }
 
+    func testRunViewerAndBuilderBuild() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var builder = RunBuilder.newRun(scheduledDate: nil)
+        builder.addRepeatBlock(
+            work: RunStepDraft(
+                stepType: .interval, targetType: .distance, targetValue: 400,
+                paceMinSecKm: 270, paceMaxSecKm: 300
+            ),
+            recovery: RunStepDraft(
+                stepType: .recovery, targetType: .time, targetValue: 90
+            ),
+            count: 6
+        )
+        let dto = builder.makeWorkout(id: UUID(), now: now, prior: nil)
+
+        _ = RunWorkoutDetailView(workoutID: dto.id)
+        _ = PlannedRunRow(workout: dto)
+        _ = RunBuilderView(existing: nil)
+        _ = RunBuilderView(existing: dto)
+        XCTAssertEqual(RunStepFormatting.paceText(dto.enduranceSteps[1]), "4:30–5:00/km")
+        XCTAssertEqual(RunStepFormatting.targetText(dto.enduranceSteps[1]), "400 m")
+        XCTAssertEqual(PaceText.secPerKm(from: "5:30"), 330)
+        XCTAssertNil(PaceText.secPerKm(from: ""))
+    }
+
     func testModelContainerCreatesInMemory() throws {
         let container = try ToroSchema.makeContainer(inMemory: true)
         XCTAssertNotNil(container)

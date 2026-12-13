@@ -13,6 +13,8 @@ struct StatNumeral: View {
                 .font(.toroNumeral())
                 .monospacedDigit()
                 .foregroundStyle(Color.fg)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
             Text(label.uppercased())
                 .font(.toroLabel())
                 .foregroundStyle(Color.muted)
