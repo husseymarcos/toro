@@ -302,6 +302,58 @@ final class RunEngineTests: XCTestCase {
         XCTAssertEqual(engine.currentStep, steps[1])
     }
 
+    func testDriftCuesNotRepeatedAcrossAlternatingClassifications() {
+        let engine = RunEngine(steps: [
+            EnduranceStep(index: 0, type: .steady, targetType: .time, targetValue: 300,
+                          paceMinSecPerKm: 290, paceMaxSecPerKm: 330)
+        ], paceWindow: 3)
+        var segments: [(duration: TimeInterval, speed: Double)] = []
+        for _ in 0..<8 {
+            segments.append((6, speed(forPace: 270)))
+            segments.append((6, speed(forPace: 300)))
+        }
+        let found = drifts(in: run(engine, timeline(segments: segments)))
+        XCTAssertTrue(found.contains { $0.1 == .slowDown })
+        XCTAssertTrue(found.contains { $0.1 == .onTarget })
+        for drift in [PaceDrift.speedUp, .slowDown, .onTarget] {
+            let times = found.filter { $0.1 == drift }.map { $0.0 }
+            for (earlier, later) in zip(times, times.dropFirst()) {
+                XCTAssertGreaterThanOrEqual(later - earlier, 45, "\(drift) repeated within 45 s")
+            }
+        }
+        XCTAssertGreaterThanOrEqual(found.filter { $0.1 == .slowDown }.count, 2)
+    }
+
+    func testTimeStepOvershootCarriesIntoNextStep() {
+        let steps = [
+            EnduranceStep(index: 0, type: .steady, targetType: .time, targetValue: 30),
+            EnduranceStep(index: 1, type: .steady, targetType: .time, targetValue: 30),
+        ]
+        let engine = RunEngine(steps: steps)
+        _ = engine.ingest(sample(at: 0, meters: 0))
+        let crossing = engine.ingest(sample(at: 32, meters: 96))
+        XCTAssertEqual(crossing, [.stepCompleted(steps[0]), .stepStarted(steps[1])])
+        let finishing = engine.ingest(sample(at: 60, meters: 180))
+        XCTAssertEqual(finishing, [.stepCompleted(steps[1]), .finished])
+    }
+
+    func testDistanceStepOvershootCarriesIntoNextStep() {
+        let steps = [
+            EnduranceStep(index: 0, type: .steady, targetType: .distance, targetValue: 100),
+            EnduranceStep(index: 1, type: .steady, targetType: .distance, targetValue: 100),
+        ]
+        let engine = RunEngine(steps: steps)
+        _ = engine.ingest(sample(at: 0, meters: 0))
+        let crossing = engine.ingest(sample(at: 10, meters: 150))
+        XCTAssertEqual(crossing, [
+            .stepCompleted(steps[0]),
+            .stepStarted(steps[1]),
+            .stepEndingSoon(steps[1], remaining: 50),
+        ])
+        let finishing = engine.ingest(sample(at: 20, meters: 200))
+        XCTAssertEqual(finishing, [.stepCompleted(steps[1]), .finished])
+    }
+
     // MARK: - Helpers
 
     private func sample(at seconds: TimeInterval, meters: Double) -> RunEngineSample {
