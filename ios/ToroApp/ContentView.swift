@@ -1,18 +1,37 @@
 import SwiftUI
 import ToroKit
 
-/// Placeholder root screen. The Obsidian Ember theme and tab shell are a
-/// later ticket (#27); for now it hosts the #41 GPS recorder controls.
+/// Root screen. The Obsidian Ember theme and tab shell are a later
+/// ticket (#27); for now it hosts the #41 GPS recorder controls, with
+/// the gear button opening server/token settings (#28).
 struct ContentView: View {
+    @EnvironmentObject private var settingsStore: ServerSettingsStore
     @State private var recorder = RunRecorder()
+    @State private var showingSettings = false
 
     var body: some View {
-        RunRecorderView(recorder: recorder) {
-            recorder = RunRecorder()
+        NavigationStack {
+            RunRecorderView(recorder: recorder) {
+                recorder = RunRecorder()
+            }
+            .navigationTitle(ToroInfo.displayName)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showingSettings = true
+                    } label: {
+                        Label("Settings", systemImage: "gearshape")
+                    }
+                }
+            }
+            .sheet(isPresented: $showingSettings) {
+                SettingsView(store: settingsStore)
+            }
         }
     }
 }
 
 #Preview {
     ContentView()
+        .environmentObject(ServerSettingsStore(tokenStore: InMemoryTokenStore()))
 }

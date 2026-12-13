@@ -1,0 +1,48 @@
+import Foundation
+
+// String-backed enums matching the OpenAPI component schemas.
+
+public enum Discipline: String, Codable, Sendable, CaseIterable {
+    case lift, run, bike, swim, brick
+}
+
+public enum WorkoutStatus: String, Codable, Sendable, CaseIterable {
+    case planned, completed, skipped
+}
+
+public enum TrainingBlockStatus: String, Codable, Sendable, CaseIterable {
+    case planned, active, completed, archived
+}
+
+public enum SetType: String, Codable, Sendable, CaseIterable {
+    case warmup, working, drop, partial
+}
+
+public enum StepType: String, Codable, Sendable, CaseIterable {
+    case warmup, interval, recovery, steady, cooldown
+}
+
+public enum TargetType: String, Codable, Sendable, CaseIterable {
+    case time, distance
+}
+
+public enum SwimEnvironment: String, Codable, Sendable, CaseIterable {
+    case pool, openWater = "open_water"
+}
+
+public enum BikeEnvironment: String, Codable, Sendable, CaseIterable {
+    case indoor, outdoor
+}
+
+/// A brick leg's sport: the bike leg, then the run leg.
+public enum BrickLegDiscipline: String, Codable, Sendable, CaseIterable {
+    case bike, run
+}
+
+public enum FeedbackCategory: String, Codable, Sendable, CaseIterable {
+    case bug, ux, idea, coach
+}
+
+public enum FeedbackStatus: String, Codable, Sendable, CaseIterable {
+    case open, inProgress = "in_progress", done
+}
