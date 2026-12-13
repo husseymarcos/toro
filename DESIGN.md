@@ -133,5 +133,8 @@ Toro keeps a **single recognizable silhouette** (glowing coral-orange to amber b
 6. `sleeping` — Rest days & deload weeks
 7. `oops` — Offline/error state & inside the in-app feedback sheet
 
-### App Icon Polish TODO
-- Slightly tighten character scale (~8–10% extra breathing room on left/right edges) before exporting final Xcode `AppIcon.appiconset` so iOS squircle masking keeps generous margins.
+### App Icon
+- Done: character padded to 90% scale on `#09090D` (~9 points more horizontal
+  margin) and exported as an Xcode `AppIcon.appiconset` plus web favicons.
+  See [`assets/logo/README.md`](assets/logo/README.md) — regenerate with
+  `assets/logo/export-icons.sh`, never edit the exports by hand.
