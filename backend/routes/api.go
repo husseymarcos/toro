@@ -6,6 +6,7 @@ import (
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 
+	"app/handlers/analytics"
 	"app/handlers/exercises"
 	"app/handlers/feedback"
 	"app/handlers/gymprofiles"
@@ -22,6 +23,7 @@ import (
 func API(route *routing.Router, cfg *config.Config) {
 	route.Middleware(apitokens.Middleware()).Group(func(route *routing.Router) {
 		route.Get("/version", version)
+		route.Get("/analytics", analytics.Analytics)
 		feedbackRoutes(route, "/feedback-items")
 		// Alias: the issue #51 brief spells the resource /api/feedback.
 		// Both prefixes serve the same handlers; /feedback-items is
