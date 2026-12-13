@@ -1,0 +1,70 @@
+# Toro iOS
+
+Native SwiftUI app (iOS 18+) for Toro. The Xcode project is generated with
+[XcodeGen](https://github.com/yonaskolb/XcodeGen): `project.yml` is the
+source of truth and `Toro.xcodeproj` is generated and gitignored. Never
+edit the generated project by hand — edit `project.yml` and regenerate.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `project.yml` | XcodeGen project definition (targets, schemes, settings) |
+| `Config.xcconfig` | Bundle identifiers (placeholder defaults, see below) |
+| `ToroApp/` | App target: `@main`, placeholder root view, assets, entitlements (Info.plist is generated from `project.yml`) |
+| `ToroWidgets/` | Widget/Live Activity extension (placeholder widget for now) |
+| `ToroKit/` | Shared Swift package for pure logic; tests run without a simulator |
+| `ToroAppTests/` | Hosted unit tests for the app target |
+
+`ToroKit` is linked into both `ToroApp` and `ToroWidgets`. Activity
+attributes shared by the app and the Live Activity UI belong in ToroKit
+when the timer/run tickets add them.
+
+## Prerequisites
+
+- Xcode 16 or newer with an iOS 18 simulator runtime
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install xcodegen`
+
+## Build and test
+
+```sh
+cd ios
+xcodegen generate
+xcodebuild test -project Toro.xcodeproj -scheme Toro \
+  -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=latest'
+```
+
+ToroKit tests need no simulator:
+
+```sh
+# From ios/ (add one more ios/ prefix when run from the repository root)
+swift test --package-path ToroKit
+```
+
+CI (`.github/workflows/ios.yml`) runs both on a macOS runner.
+
+## Bundle IDs and signing
+
+Bundle IDs come from one place: `Config.xcconfig`
+(`TORO_BUNDLE_PREFIX`, default `com.example.toro`). A clean checkout
+builds and tests on the Simulator with those placeholders and no
+`DEVELOPMENT_TEAM`.
+
+For a device or TestFlight build, create `Config.local.xcconfig`
+(gitignored) containing only your overrides:
+
+```xcconfig
+TORO_BUNDLE_PREFIX = com.yourname.toro
+DEVELOPMENT_TEAM = YOURTEAMID
+```
+
+Code signing, provisioning, and TestFlight upload are a separate human
+ticket; nothing here commits a team ID.
+
+## Declared capabilities
+
+- Background modes `audio` and `location` in `ToroApp/Info.plist`, with
+  both location usage strings, for background GPS (#41) and spoken cues (#40).
+- `NSSupportsLiveActivities` in `ToroApp/Info.plist` for Live Activities.
+- `ToroApp/ToroApp.entitlements` is intentionally empty until a ticket
+  adds the first capability that needs one.

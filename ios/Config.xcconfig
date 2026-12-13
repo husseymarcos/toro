@@ -1,0 +1,16 @@
+// Toro bundle identifiers and signing identity.
+//
+// This committed file carries placeholder defaults so a clean checkout
+// builds and tests on the Simulator with no setup. For a real device or
+// TestFlight build, create Config.local.xcconfig (gitignored) containing
+// only your overrides — your own TORO_BUNDLE_PREFIX and DEVELOPMENT_TEAM.
+// Never commit a team ID. The optional include stays at the bottom so
+// local values win over the defaults above.
+
+TORO_BUNDLE_PREFIX = com.example.toro
+
+TORO_APP_BUNDLE_ID = $(TORO_BUNDLE_PREFIX)
+TORO_WIDGETS_BUNDLE_ID = $(TORO_BUNDLE_PREFIX).widgets
+TORO_APP_TESTS_BUNDLE_ID = $(TORO_BUNDLE_PREFIX).tests
+
+#include? "Config.local.xcconfig"
