@@ -1,6 +1,6 @@
 import { Head, Link } from '@inertiajs/react';
 
-import { ToroMark, buttonClass } from '../components/system';
+import { FeedbackCapture, ToroMark, buttonClass } from '../components/system';
 
 interface Props {
     error: {
@@ -24,6 +24,8 @@ export default function Error({ error }: Props) {
                     Back to Toro
                 </Link>
             </main>
+
+            <FeedbackCapture />
         </>
     );
 }

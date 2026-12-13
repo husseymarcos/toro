@@ -1,7 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 import { ArrowRight } from 'lucide-react';
 
-import { DISCIPLINES, DisciplineChip, ToroMark, buttonClass } from '../components/system';
+import { DISCIPLINES, DisciplineChip, FeedbackCapture, ToroMark, buttonClass } from '../components/system';
 import type { Discipline } from '../components/system';
 
 export default function Welcome() {
@@ -29,6 +29,8 @@ export default function Welcome() {
                     <ArrowRight size={16} />
                 </Link>
             </main>
+
+            <FeedbackCapture />
         </>
     );
 }

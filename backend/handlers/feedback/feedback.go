@@ -1,7 +1,10 @@
-// Package feedback holds the REST handlers for feedback items. The
-// handlers stay thin: they validate input, call the shared feedback
-// service, and render the OpenAPI error shape ({error:{code,
-// message, fields?}}) that openapi.yaml promises API clients.
+// Package feedback holds the handlers for feedback items: the REST
+// handlers here, plus the session-authenticated web quick-capture
+// submit in feedback_web.go. The handlers stay thin: they validate
+// input and call the shared feedback service. REST failures render
+// the OpenAPI error shape ({error:{code, message, fields?}}) that
+// openapi.yaml promises API clients; the web submit redirects back
+// with errors and a toast flash instead.
 package feedback
 
 import (

@@ -12,6 +12,7 @@ import (
 	apppages "app/handlers/app"
 	webauth "app/handlers/auth"
 	"app/handlers/designsystem"
+	"app/handlers/feedback"
 	"app/handlers/plans"
 	"app/handlers/welcome"
 )
@@ -45,6 +46,7 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Post("/feedback/{id}/notes", apppages.FeedbackNotes).Where("id", routing.UUID).Name("feedback.notes")
 		route.Post("/feedback/{id}/mirror", apppages.FeedbackMirror).Where("id", routing.UUID).Name("feedback.mirror")
 		route.Get("/feedback/{id}/screenshot", apppages.FeedbackScreenshot).Where("id", routing.UUID).Name("feedback.screenshot")
+		route.Post("/feedback", feedback.Store).Name("feedback.store")
 		route.Post("/logout", webauth.Logout).Name("logout")
 	})
 
