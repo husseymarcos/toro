@@ -3,13 +3,15 @@ import SwiftUI
 import WidgetKit
 import ToroKit
 
-/// Obsidian Ember tokens for the widget process (DESIGN.md dark
-/// values). ToroKit stays UI-free, so the hex lives here.
+/// Obsidian Ember colors for the widget process. The Live Activity
+/// always renders on the dark surface, so it pins the dark tokens
+/// from design/generated/ToroTokens.swift (included in this target
+/// via project.yml) instead of the appearance-adaptive ones.
 private enum Ember {
-    static let surface = Color(red: 19 / 255, green: 19 / 255, blue: 24 / 255)
-    static let fg = Color(red: 247 / 255, green: 246 / 255, blue: 243 / 255)
-    static let muted = Color(red: 155 / 255, green: 155 / 255, blue: 166 / 255)
-    static let accent = Color(red: 1, green: 91 / 255, blue: 46 / 255)
+    static let surface = Color.surfaceDark
+    static let fg = Color.fgDark
+    static let muted = Color.mutedDark
+    static let accent = Color.accentDark
 }
 
 /// Lock-screen Live Activity for a run in progress (#43): current
