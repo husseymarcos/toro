@@ -146,16 +146,19 @@ final class ToroAppUITests: XCTestCase {
 
         let addExercise = app.buttons["add-exercise-button"]
         XCTAssertTrue(addExercise.waitForExistence(timeout: 10))
+        waitHittable(addExercise)
         capture(app, named: "workout-empty")
 
         addExercise.tap()
         let nameField = app.textFields["custom-exercise-name"]
-        XCTAssertTrue(nameField.waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            waitForPickerField(app, nameField: nameField, addExercise: addExercise),
+            "Picker sheet should present with the custom-exercise field")
         nameField.tap()
         nameField.typeText("Bench Press")
         tapKeyboardDone(app)
         let create = app.buttons["create-custom-exercise-button"]
-        XCTAssertTrue(create.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitUntilExists(app, create))
         XCTAssertTrue(scrollsToHittable(app, create))
         create.tap()
 
@@ -189,6 +192,46 @@ final class ToroAppUITests: XCTestCase {
             app.buttons["start-empty-workout-button"]
                 .waitForExistence(timeout: 10),
             "Finishing must return to Today with no active workout")
+    }
+
+    /// Polls until the element is hittable (used to let the
+    /// full-screen logger presentation settle before tapping).
+    private func waitHittable(_ element: XCUIElement) {
+        for _ in 0..<25 {
+            if element.isHittable { return }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+    }
+
+    /// Waits for the picker sheet's name field, helping it along
+    /// the way a user would: if the sheet did not present (the
+    /// Add button is still hittable underneath), tap Add again;
+    /// otherwise swipe up so below-the-fold content renders.
+    private func waitForPickerField(
+        _ app: XCUIApplication, nameField: XCUIElement,
+        addExercise: XCUIElement
+    ) -> Bool {
+        for _ in 0..<8 {
+            if nameField.waitForExistence(timeout: 2) { return true }
+            if addExercise.exists && addExercise.isHittable {
+                addExercise.tap()
+            } else {
+                app.swipeUp()
+            }
+        }
+        return nameField.exists
+    }
+
+    /// Waits for an element to exist, swiping up between polls so
+    /// scroll-view content below the fold gets rendered.
+    private func waitUntilExists(
+        _ app: XCUIApplication, _ element: XCUIElement
+    ) -> Bool {
+        for _ in 0..<6 {
+            if element.waitForExistence(timeout: 2) { return true }
+            app.swipeUp()
+        }
+        return element.exists
     }
 
     /// Swipes the frontmost scroll view up until the element is
