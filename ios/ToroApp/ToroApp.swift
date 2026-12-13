@@ -21,8 +21,11 @@ struct ToroApp: App {
 
     var body: some Scene {
         WindowGroup {
+            // Obsidian Ember is dark-first: pin the dark appearance so the
+            // adaptive tokens always resolve to their dark values.
             ContentView()
                 .environmentObject(settingsStore)
+                .preferredColorScheme(.dark)
         }
         .modelContainer(modelContainer)
     }

@@ -11,10 +11,11 @@ edit the generated project by hand — edit `project.yml` and regenerate.
 |---|---|
 | `project.yml` | XcodeGen project definition (targets, schemes, settings) |
 | `Config.xcconfig` | Bundle identifiers (placeholder defaults, see below) |
-| `ToroApp/` | App target: `@main`, placeholder root view, Settings screen, assets, entitlements (Info.plist is generated from `project.yml`) |
+| `ToroApp/` | App target: `@main` (forced dark, SwiftData container + server settings store), the four-tab shell (`ContentView`, `Tabs/`), Obsidian Ember components (`Components/`), the server/token settings screen presented from the Settings tab (#28), GPS recorder controls hosted in Today (#41), assets, entitlements (Info.plist is generated from `project.yml`). Design tokens are referenced in place from `design/generated/ToroTokens.swift` — never copy or hand-edit them here |
 | `ToroWidgets/` | Widget/Live Activity extension (placeholder widget for now) |
 | `ToroKit/` | Shared Swift package for pure logic; tests run without a simulator |
 | `ToroAppTests/` | Hosted unit tests for the app target |
+| `ToroAppUITests/` | UI tests that walk every tab and attach a screenshot per tab |
 
 `ToroKit` is linked into both `ToroApp` and `ToroWidgets`. Activity
 attributes shared by the app and the Live Activity UI belong in ToroKit

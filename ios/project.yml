@@ -26,6 +26,10 @@ targets:
         excludes:
           - Info.plist
           - ToroApp.entitlements
+      # Generated Obsidian Ember tokens, referenced in place so the app
+      # always builds against the single source of truth in design/.
+      # Regenerate with: python3 design/generate_tokens.py
+      - path: ../design/generated/ToroTokens.swift
     info:
       path: ToroApp/Info.plist
       properties:
@@ -90,6 +94,21 @@ targets:
       - target: ToroApp
       - package: ToroKit
 
+  # UI tests double as screenshot tests: they walk every tab and attach a
+  # keepAlways screenshot per tab, which is the PR evidence for the shell.
+  ToroAppUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: ToroAppUITests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(TORO_BUNDLE_PREFIX).uitests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_TARGET_NAME: ToroApp
+    dependencies:
+      - target: ToroApp
+
 schemes:
   Toro:
     build:
@@ -97,9 +116,11 @@ schemes:
         ToroApp: all
         ToroWidgets: all
         ToroAppTests: [test]
+        ToroAppUITests: [test]
     test:
       config: Debug
       targets:
         - ToroAppTests
+        - ToroAppUITests
     run:
       config: Debug

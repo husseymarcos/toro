@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 import ToroKit
 @testable import ToroApp
@@ -7,8 +8,32 @@ final class ToroAppTests: XCTestCase {
         XCTAssertEqual(ToroInfo.displayName, "Toro")
     }
 
-    func testPlaceholderRootViewBuilds() {
+    func testTabShellHasFourTabsInOrder() {
+        XCTAssertEqual(
+            AppTab.allCases.map(\.title),
+            ["Today", "Plan", "Progress", "Settings"]
+        )
+        XCTAssertEqual(AppTab.allCases.map(\.systemImage).count, 4)
+    }
+
+    func testTabShellBuilds() {
         _ = ContentView()
+    }
+
+    func testEachTabBuilds() {
+        MainActor.assumeIsolated {
+            _ = TodayTabView(recorder: RunRecorder(), speaker: VoiceCoachSpeaker()) {}
+        }
+        _ = PlanTabView()
+        _ = ProgressTabView()
+        _ = SettingsTabView()
+    }
+
+    func testThemeComponentsBuild() {
+        _ = ToroCard { Text("Card") }
+        _ = ToroPrimaryButton(title: "Log a workout") {}
+        _ = StatNumeral(value: "0", label: "Workouts")
+        _ = ToroEmptyState(systemImage: "sun.max.fill", title: "Empty", message: "Nothing here yet.")
     }
 
     @MainActor

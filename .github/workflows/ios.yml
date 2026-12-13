@@ -19,6 +19,15 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check for hard-coded colors outside the generated tokens
+        run: |
+          # Obsidian Ember tokens live only in design/generated/ToroTokens.swift
+          # (referenced in place by ios/project.yml). Swift sources under ios/
+          # must use token colors (Color.canvas, Color.accent, ...) instead.
+          if grep -rnE '#[0-9A-Fa-f]{6}\b|Color\(red:|UIColor\(red:' ios --include='*.swift'; then
+            echo "::error::Hard-coded color outside design/generated/ToroTokens.swift — use a Toro token instead." >&2
+            exit 1
+          fi
       - name: Install XcodeGen
         run: brew install xcodegen
       - name: Test ToroKit (no simulator)
