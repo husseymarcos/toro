@@ -1,4 +1,5 @@
 import SwiftUI
+import ToroKit
 
 /// The four top-level destinations, in tab-bar order.
 enum AppTab: CaseIterable {
@@ -28,7 +29,12 @@ enum AppTab: CaseIterable {
 
 /// Root tab shell: Today, Plan, Progress and Settings, ember-tinted over
 /// the Obsidian Ember canvas. Each tab currently shows an empty state.
+///
+/// Sync (#29): the engine starts watching connectivity with the
+/// shell, and every return to the foreground triggers a sync.
 struct ContentView: View {
+    @Environment(SyncEngine.self) private var syncEngine
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selection: AppTab = .today
     // Owned here so a recording survives tab switches (#41 GPS recorder).
     // The voice coach speaker (#42) lives here too, so recorder resets
@@ -57,10 +63,23 @@ struct ContentView: View {
         .tint(Color.accent)
         .toolbarBackground(Color.surface, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
+        .task {
+            syncEngine.start()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                Task { await syncEngine.syncNow() }
+            }
+        }
     }
 }
 
 #Preview {
     ContentView()
+        .environmentObject(ServerSettingsStore(tokenStore: InMemoryTokenStore()))
+        .environment(SyncEngine(
+            container: try! ToroSchema.makeContainer(inMemory: true),
+            apiProvider: { nil }
+        ))
         .environment(\.colorScheme, .dark)
 }

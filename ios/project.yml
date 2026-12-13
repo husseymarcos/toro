@@ -36,10 +36,15 @@ targets:
         CFBundleDisplayName: Toro
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        # Background GPS recording (#41) and spoken coaching cues (#42).
+        # Background GPS recording (#41) and spoken coaching cues (#42);
+        # fetch enables the BGAppRefreshTask sync (#29, see
+        # ToroApp/SyncBackgroundTask.swift for the identifier).
         UIBackgroundModes:
           - audio
           - location
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.example.toro.sync
         NSLocationWhenInUseUsageDescription: Toro uses your location to record runs, even with the phone in your pocket.
         NSLocationAlwaysAndWhenInUseUsageDescription: Toro records runs in the background so a pocket run keeps tracking when the screen is locked.
         # Live Activities (rest timer, pocket-run lock screen) land in later tickets.

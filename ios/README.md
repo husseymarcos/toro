@@ -38,11 +38,37 @@ when the timer/run tickets add them.
 - `Models/` — SwiftData `@Model` types matching the DTOs, with
   DTO⇄model mapping and `ToroSchema.makeContainer()`.
 
-The outbox/sync loop itself is the next ticket; this layer only
-provides the models, mapping, and client it will drive. ToroKit tests
-decode the example payloads extracted from `openapi.yaml` (see
-`ToroKit/Tests/ToroKitTests/Fixtures/README.md`) and exercise the
-client through a `URLProtocol` stub.
+ToroKit tests decode the example payloads extracted from
+`openapi.yaml` (see `ToroKit/Tests/ToroKitTests/Fixtures/README.md`)
+and exercise the client through a `URLProtocol` stub.
+
+## Offline outbox sync (#29)
+
+`Sync/` also holds the sync loop that drives that client:
+
+- `@Observable SyncEngine` — `enqueue(_:)` snapshots a DTO into the
+  SwiftData-backed outbox (so writes survive app termination);
+  `enqueueDelete(_:id:clientUpdatedAt:)` queues soft deletes.
+  Re-enqueueing a row coalesces into its existing entry.
+- `syncNow()` replays entries in enqueue order as idempotent PUT
+  upserts with exponential backoff (`SyncBackoff`), then pulls
+  per-resource deltas with `updated_since` cursors (`SyncCursor`)
+  and merges last-write-wins on `client_updated_at`. Permanent
+  (4xx) rejections dead-letter instead of blocking the queue;
+  unauthorized/config errors halt the push so fixing Settings
+  unblocks it. Status is observable (`idle` / `syncing` / `offline`
+  / `error`) with `pendingCount`, shown in Settings → Sync.
+- Triggers: app foreground (`ContentView`), connectivity regained
+  (`NWPathMonitorConnectivity` via `SyncEngine.start()`), and
+  `BGAppRefreshTask` (`ToroApp/SyncBackgroundTask.swift`, identifier
+  `com.example.toro.sync` in `BGTaskSchedulerPermittedIdentifiers`).
+  The identifier is a fixed string, so overriding
+  `TORO_BUNDLE_PREFIX` does not break it.
+
+`SyncEngineTests` cover the acceptance criteria with a fake
+`ToroAPI`: offline writes push once online, the queue survives
+re-instantiation on a file-backed store, duplicate pushes are
+harmless, and newer rows win last-write-wins in both directions.
 
 ## Prerequisites
 
@@ -87,8 +113,10 @@ ticket; nothing here commits a team ID.
 
 ## Declared capabilities
 
-- Background modes `audio` and `location` in `ToroApp/Info.plist`, with
-  both location usage strings, for background GPS (#41) and spoken cues (#40).
+- Background modes `audio`, `location` and `fetch` in
+  `ToroApp/Info.plist` (the last for the `BGAppRefreshTask` sync,
+  #29), with both location usage strings, for background GPS (#41)
+  and spoken cues (#40).
 - `NSSupportsLiveActivities` in `ToroApp/Info.plist` for Live Activities.
 - `ToroApp/ToroApp.entitlements` is intentionally empty until a ticket
   adds the first capability that needs one.
