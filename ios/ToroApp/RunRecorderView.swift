@@ -1,12 +1,25 @@
 import SwiftUI
 import ToroKit
 
-/// Minimal recorder controls for #41. The full pocket-run screen (steps,
-/// pace cues, Live Activity) lands with its own tickets; this proves the
-/// recorder end to end and explains the permission ask.
+/// Minimal recorder controls for #41, plus the voice-cue settings for
+/// #42. The full pocket-run screen (steps, pace cues, Live Activity)
+/// lands with its own tickets; this proves the recorder end to end,
+/// explains the permission ask, and owns the cue toggles the
+/// `VoiceCoachSpeaker` reads.
 struct RunRecorderView: View {
     @ObservedObject var recorder: RunRecorder
+    var speaker: VoiceCoachSpeaker
     var onNewRun: () -> Void
+
+    @AppStorage("voiceCuesEnabled") private var voiceCuesEnabled = true
+    @AppStorage("splitAnnouncementsEnabled") private var splitAnnouncementsEnabled = true
+
+    /// Settings snapshot for `ToroKit.VoiceCoach` phrase generation.
+    var voiceSettings: VoiceCoachSettings {
+        VoiceCoachSettings(
+            voiceCuesEnabled: voiceCuesEnabled,
+            splitAnnouncementsEnabled: splitAnnouncementsEnabled)
+    }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -30,6 +43,15 @@ struct RunRecorderView: View {
 
             controls
 
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle("Voice cues", isOn: $voiceCuesEnabled)
+                Toggle("Split announcements", isOn: $splitAnnouncementsEnabled)
+                    .disabled(!voiceCuesEnabled)
+                Text("Cues duck music while Toro speaks, then restore it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Text(RunRecorder.alwaysAuthorizationExplanation)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -49,6 +71,9 @@ struct RunRecorderView: View {
             }
         }
         .padding()
+        .onChange(of: voiceCuesEnabled) { _, enabled in
+            if !enabled { speaker.stop() }
+        }
     }
 
     @ViewBuilder
@@ -59,16 +84,16 @@ struct RunRecorderView: View {
                 .buttonStyle(.borderedProminent)
         case .recording:
             HStack {
-                Button("Pause") { recorder.pause() }
+                Button("Pause") { speaker.stop(); recorder.pause() }
                     .buttonStyle(.bordered)
-                Button("Stop") { recorder.stop() }
+                Button("Stop") { speaker.stop(); recorder.stop() }
                     .buttonStyle(.bordered)
             }
         case .paused:
             HStack {
                 Button("Resume") { recorder.resume() }
                     .buttonStyle(.borderedProminent)
-                Button("Stop") { recorder.stop() }
+                Button("Stop") { speaker.stop(); recorder.stop() }
                     .buttonStyle(.bordered)
             }
         case .finished:
@@ -79,5 +104,5 @@ struct RunRecorderView: View {
 }
 
 #Preview {
-    RunRecorderView(recorder: RunRecorder()) {}
+    RunRecorderView(recorder: RunRecorder(), speaker: VoiceCoachSpeaker()) {}
 }
