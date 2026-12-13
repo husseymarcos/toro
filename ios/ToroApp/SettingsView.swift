@@ -4,8 +4,10 @@ import ToroKit
 /// Server/token settings (#28). The URL persists in `UserDefaults`;
 /// the bearer token persists only in the Keychain (via
 /// `ServerSettingsStore`) and is never shown back after saving.
+/// The Sync section (#29) shows the observable engine status.
 struct SettingsView: View {
     @ObservedObject var store: ServerSettingsStore
+    var syncEngine: SyncEngine
     @Environment(\.dismiss) private var dismiss
     @State private var errorMessage: String?
 
@@ -55,6 +57,25 @@ struct SettingsView: View {
                     connectionStatus
                 }
 
+                Section("Sync") {
+                    syncStatusRow
+                    if syncEngine.pendingCount > 0 {
+                        Text("\(syncEngine.pendingCount) change(s) waiting to sync")
+                            .foregroundStyle(.secondary)
+                    }
+                    Button {
+                        Task { await syncEngine.syncNow() }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if syncEngine.status == .syncing {
+                                ProgressView()
+                            }
+                            Text("Sync now")
+                        }
+                    }
+                    .disabled(syncEngine.status == .syncing)
+                }
+
                 if let errorMessage {
                     Section {
                         Label(errorMessage, systemImage: "exclamationmark.triangle")
@@ -92,6 +113,30 @@ struct SettingsView: View {
         }
     }
 
+    @ViewBuilder
+    private var syncStatusRow: some View {
+        switch syncEngine.status {
+        case .idle:
+            Label("Up to date", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+        case .syncing:
+            HStack(spacing: 8) {
+                ProgressView()
+                Text("Syncing…")
+                    .foregroundStyle(.secondary)
+            }
+        case .offline:
+            Label(
+                "Offline — changes will sync when you reconnect",
+                systemImage: "wifi.slash"
+            )
+            .foregroundStyle(.secondary)
+        case .error(let message):
+            Label(message, systemImage: "xmark.circle.fill")
+                .foregroundStyle(.red)
+        }
+    }
+
     private func save() {
         do {
             try store.save()
@@ -103,5 +148,11 @@ struct SettingsView: View {
 }
 
 #Preview {
-    SettingsView(store: ServerSettingsStore(tokenStore: InMemoryTokenStore()))
+    SettingsView(
+        store: ServerSettingsStore(tokenStore: InMemoryTokenStore()),
+        syncEngine: SyncEngine(
+            container: try! ToroSchema.makeContainer(inMemory: true),
+            apiProvider: { nil }
+        )
+    )
 }

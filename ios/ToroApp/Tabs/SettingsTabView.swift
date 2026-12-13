@@ -5,6 +5,7 @@ import ToroKit
 /// (#28), presented as a sheet exactly as shipped there.
 struct SettingsTabView: View {
     @EnvironmentObject private var settingsStore: ServerSettingsStore
+    @Environment(SyncEngine.self) private var syncEngine
     @State private var showingServerSettings = false
     var body: some View {
         ScrollView {
@@ -35,7 +36,7 @@ struct SettingsTabView: View {
         }
         .background(Color.canvas)
         .sheet(isPresented: $showingServerSettings) {
-            SettingsView(store: settingsStore)
+            SettingsView(store: settingsStore, syncEngine: syncEngine)
         }
     }
 }
@@ -60,5 +61,9 @@ private struct SettingsRow: View {
 #Preview {
     SettingsTabView()
         .environmentObject(ServerSettingsStore(tokenStore: InMemoryTokenStore()))
+        .environment(SyncEngine(
+            container: try! ToroSchema.makeContainer(inMemory: true),
+            apiProvider: { nil }
+        ))
         .environment(\.colorScheme, .dark)
 }

@@ -41,7 +41,13 @@ final class ToroAppTests: XCTestCase {
         let defaults = UserDefaults(suiteName: "ToroAppTests-\(UUID().uuidString)")!
         let store = ServerSettingsStore(
             tokenStore: InMemoryTokenStore(), defaults: defaults)
-        _ = SettingsView(store: store)
+        _ = SettingsView(
+            store: store,
+            syncEngine: SyncEngine(
+                container: try! ToroSchema.makeContainer(inMemory: true),
+                apiProvider: { nil }
+            )
+        )
         XCTAssertEqual(store.connectionState, .idle)
         XCTAssertFalse(store.hasSavedToken)
     }

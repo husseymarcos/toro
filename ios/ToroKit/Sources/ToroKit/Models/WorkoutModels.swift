@@ -692,7 +692,7 @@ public enum ToroSchema {
         TrainingBlock.self, Exercise.self, GymProfile.self, Shoe.self,
         ReadinessCheckin.self, FeedbackItem.self, Workout.self,
         WorkoutExercise.self, WorkoutSet.self, EnduranceStepRecord.self,
-        BrickLeg.self, EnduranceTelemetry.self,
+        BrickLeg.self, EnduranceTelemetry.self, OutboxEntry.self, SyncCursor.self,
     ]
 
     public static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {
