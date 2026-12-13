@@ -40,6 +40,14 @@ func WithGitHubMirror(client GitHubClient, autoCategories []string) Option {
 	}
 }
 
+// GitHubConfigured reports whether GitHub mirroring has a client,
+// that is, whether GITHUB_TOKEN was set when the service was built.
+// The web triage board reads it to disable the mirror action when
+// mirroring is off instead of offering a button that cannot work.
+func (s *Service) GitHubConfigured() bool {
+	return s.github != nil
+}
+
 // MirrorToGitHub creates a GitHub issue for the feedback item with
 // the given id and stores its URL on the row, returning the updated
 // item. The issue title is the message's first line, the body

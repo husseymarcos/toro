@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 	"time"
 
@@ -551,6 +552,38 @@ func (s *Service) AttachScreenshot(ctx context.Context, id uuid.UUID, upload *we
 	// mirrored now, with the screenshot included, instead of
 	// waiting for the next client write.
 	return s.maybeAutoMirror(ctx, row), nil
+}
+
+// ReadScreenshot returns the bytes of a live item's server-stored
+// screenshot, for the web triage board to display. Only paths this
+// server stored under feedback/<id>/ are served: an external URL or
+// any other client-supplied path reports ErrNotFound (the board
+// links external URLs directly), as do missing, soft-deleted, and
+// screenshot-less items and files that are no longer on disk.
+func (s *Service) ReadScreenshot(ctx context.Context, id uuid.UUID) ([]byte, error) {
+	item, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if item.DeletedAt != nil || item.ScreenshotPath == nil || *item.ScreenshotPath == "" {
+		return nil, ErrNotFound
+	}
+
+	path := *item.ScreenshotPath
+	if !strings.HasPrefix(path, "feedback/"+id.String()+"/") {
+		return nil, ErrNotFound
+	}
+
+	data, err := storage.Use(s.disk).Get(ctx, path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, ErrNotFound
+		}
+
+		return nil, err
+	}
+
+	return data, nil
 }
 
 // errConcurrentInsert marks a lost insert race in Upsert: another
