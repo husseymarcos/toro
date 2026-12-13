@@ -12,6 +12,7 @@ import (
 	apppages "app/handlers/app"
 	webauth "app/handlers/auth"
 	"app/handlers/designsystem"
+	"app/handlers/plans"
 	"app/handlers/welcome"
 )
 
@@ -34,7 +35,10 @@ func Web(route *routing.Router, cfg *config.Config) {
 		route.Get("/dashboard", webauth.Dashboard).Name("dashboard")
 		route.Get("/calendar", apppages.Calendar).Name("calendar")
 		route.Post("/calendar/workouts/{id}/reschedule", apppages.RescheduleWorkout).Name("calendar.workouts.reschedule")
-		route.Get("/plans", apppages.Plans).Name("plans")
+		route.Get("/plans", plans.Index).Name("plans")
+		route.Get("/plans/new", plans.New).Name("plans.new")
+		route.Get("/plans/{id}", plans.Edit).Where("id", routing.UUID).Name("plans.edit")
+		route.Post("/plans/{id}/save", plans.Save).Where("id", routing.UUID).Name("plans.save")
 		route.Get("/analytics", apppages.Analytics).Name("analytics")
 		route.Get("/feedback", apppages.Feedback).Name("feedback")
 		route.Post("/feedback/{id}/status", apppages.FeedbackStatus).Where("id", routing.UUID).Name("feedback.status")

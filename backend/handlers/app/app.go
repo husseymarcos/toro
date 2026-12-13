@@ -8,11 +8,6 @@ import (
 	"go.laravel.com/web"
 )
 
-// Plans shows the training blocks.
-func Plans(*web.Request) *web.Response {
-	return inertia.Render("Plans", nil)
-}
-
 // Analytics shows training progress.
 func Analytics(*web.Request) *web.Response {
 	return inertia.Render("Analytics", nil)
