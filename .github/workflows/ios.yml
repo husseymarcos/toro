@@ -1,0 +1,59 @@
+name: iOS
+
+on:
+  push:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    name: ios
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Test ToroKit (no simulator)
+        run: swift test --package-path ios/ToroKit
+      - name: Generate Xcode project
+        run: xcodegen generate --spec ios/project.yml
+      - name: Pick an available iPhone simulator (iOS 18+)
+        id: simulator
+        run: |
+          SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          for runtime, devices in data["devices"].items():
+              if ".iOS-" not in runtime:
+                  continue
+              version = runtime.split(".iOS-", 1)[1].replace("-", ".")
+              if tuple(int(p) for p in version.split(".")) < (18, 0):
+                  continue
+              for device in devices:
+                  if device.get("isAvailable") and device["name"].startswith("iPhone"):
+                      print(device["udid"])
+                      sys.exit(0)
+          sys.exit(1)
+          ')
+          if [ -z "$SIM_ID" ]; then
+            echo "No available iPhone simulator on iOS 18+ found" >&2
+            xcrun simctl list devices available >&2
+            exit 1
+          fi
+          echo "id=$SIM_ID" >> "$GITHUB_OUTPUT"
+          echo "Using simulator $SIM_ID"
+      - name: Build and test
+        run: |
+          xcodebuild test \
+            -project ios/Toro.xcodeproj \
+            -scheme Toro \
+            -destination "id=${{ steps.simulator.outputs.id }}" \
+            CODE_SIGNING_ALLOWED=NO
