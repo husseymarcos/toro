@@ -151,9 +151,17 @@ final class ToroAppUITests: XCTestCase {
 
         addExercise.tap()
         let nameField = app.textFields["custom-exercise-name"]
+        let pickerReady = waitForPickerField(
+            app, nameField: nameField, addExercise: addExercise)
         XCTAssertTrue(
-            waitForPickerField(app, nameField: nameField, addExercise: addExercise),
-            "Picker should present with the custom-exercise field")
+            pickerReady, "Picker should present with the custom-exercise field")
+        if !pickerReady {
+            XCTFail("""
+                Picker missing: nameExists=\(nameField.exists) \
+                addExists=\(addExercise.exists) addHittable=\(addExercise.isHittable)
+                \(app.debugDescription)
+                """)
+        }
         nameField.tap()
         nameField.typeText("Bench Press")
         tapKeyboardDone(app)
