@@ -100,6 +100,7 @@ struct ExercisePickerView: View {
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(Color.canvas)
             .navigationTitle("Add exercise")
             .navigationBarTitleDisplayMode(.inline)

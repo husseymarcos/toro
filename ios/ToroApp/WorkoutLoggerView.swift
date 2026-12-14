@@ -155,6 +155,7 @@ struct WorkoutLoggerView: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
             ToroPrimaryButton(title: "Finish workout") {
                 finish(workout)

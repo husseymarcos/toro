@@ -162,8 +162,12 @@ final class ToroAppUITests: XCTestCase {
                 """)
         }
         XCTAssertTrue(scrollsToHittable(app, nameField))
-        nameField.tap()
-        nameField.typeText("Bench Press")
+        if !typesIntoField(app, nameField, "Bench Press") {
+            XCTFail("""
+                Exercise name field rejected typing: value=\(String(describing: nameField.value))
+                \(app.debugDescription)
+                """)
+        }
         tapKeyboardDone(app)
         let create = app.buttons["create-custom-exercise-button"]
         XCTAssertTrue(waitUntilExists(app, create))
@@ -175,25 +179,23 @@ final class ToroAppUITests: XCTestCase {
         capture(app, named: "workout-sets")
 
         XCTAssertTrue(scrollsToHittable(app, weightField))
-        if !tapsUntilKeyboard(app, weightField) {
+        if !typesIntoField(app, weightField, "60") {
             XCTFail("""
-                Weight field never focused: exists=\\(weightField.exists) \
-                hittable=\\(weightField.isHittable)
-                \\(app.debugDescription)
+                Weight field rejected typing: value=\(String(describing: weightField.value)) \
+                exists=\(weightField.exists) hittable=\(weightField.isHittable)
+                \(app.debugDescription)
                 """)
         }
-        app.typeText("60")
         tapKeyboardDone(app)
         let repsField = app.textFields["set-reps-field"].firstMatch
         XCTAssertTrue(repsField.waitForExistence(timeout: 5))
-        if !tapsUntilKeyboard(app, repsField) {
+        if !typesIntoField(app, repsField, "8") {
             XCTFail("""
-                Reps field never focused: exists=\\(repsField.exists) \
-                hittable=\\(repsField.isHittable)
-                \\(app.debugDescription)
+                Reps field rejected typing: value=\(String(describing: repsField.value)) \
+                exists=\(repsField.exists) hittable=\(repsField.isHittable)
+                \(app.debugDescription)
                 """)
         }
-        app.typeText("8")
         tapKeyboardDone(app)
 
         let done = app.buttons["Mark set done"].firstMatch
@@ -246,48 +248,64 @@ final class ToroAppUITests: XCTestCase {
         return element.exists
     }
 
-    /// Swipes the frontmost scroll view until the element is
-    /// hittable. Elements below the fold need swipe-up; elements
-    /// left above the fold (the done button after keyboard-driven
-    /// scrolling on a short window) need swipe-down, so try up
-    /// first, then down, then up again.
+    /// Swipes until the element's center is inside the window.
+    /// isHittable alone is not enough: an element with a 1pt
+    /// sliver inside the window counts as hittable, but a tap
+    /// synthesized at its center lands outside the window and
+    /// focuses nothing (the picker's name field sits exactly
+    /// there on a short window). Center-inside is the right
+    /// bar: it also accepts elements flush with the window
+    /// edge, which full containment would never reach.
+    /// Direction follows the element: below the fold swipes
+    /// up, above it swipes down.
     private func scrollsToHittable(
         _ app: XCUIApplication, _ element: XCUIElement
     ) -> Bool {
-        if element.isHittable { return true }
-        for _ in 0..<6 {
-            app.swipeUp()
-            if element.isHittable { return true }
+        let window = windowFrame(app)
+        func centerVisible() -> Bool {
+            guard element.exists else { return false }
+            let frame = element.frame
+            guard !frame.isNull, frame != .zero else { return false }
+            return frame.midY >= window.minY
+                && frame.midY <= window.maxY
         }
-        for _ in 0..<10 {
-            app.swipeDown()
-            if element.isHittable { return true }
+        for _ in 0..<20 {
+            if centerVisible() { return true }
+            let frame = element.frame
+            if frame.isNull || frame == .zero || frame.midY > window.midY {
+                app.swipeUp()
+            } else {
+                app.swipeDown()
+            }
+            Thread.sleep(forTimeInterval: 0.25)
         }
-        for _ in 0..<4 {
-            app.swipeUp()
-            if element.isHittable { return true }
-        }
-        return element.isHittable
+        return centerVisible()
     }
 
-    /// Waits until the element exists, is hittable, and its frame
-    /// stopped moving. On slow CI the picker pop transition (and
-    /// the relayout after it) runs for seconds; interacting during
-    /// it taps stale coordinates and the element can briefly leave
-    /// the accessibility tree. Property polls (exists, isHittable,
-    /// frame) do not record failures the way actions do.
+    /// Waits until the element exists, is hittable, fully inside
+    /// the window, and its frame stopped moving. On slow CI the
+    /// picker pop transition (and the relayout after it) runs for
+    /// seconds; interacting during it taps stale coordinates and
+    /// the element can briefly leave the accessibility tree.
+    /// Property polls (exists, isHittable, frame) do not record
+    /// failures the way actions do.
     private func waitsUntilStable(
-        _ element: XCUIElement, timeout: TimeInterval = 10
+        _ app: XCUIApplication, _ element: XCUIElement,
+        timeout: TimeInterval = 10
     ) -> Bool {
+        let window = windowFrame(app)
         let deadline = Date().addingTimeInterval(timeout)
         var lastFrame = CGRect.null
         while Date() < deadline {
-            if element.exists, element.isHittable {
+            if element.exists {
                 let frame = element.frame
-                if frame == lastFrame, !frame.isNull, frame != .zero {
+                let centerInside = !frame.isNull && frame != .zero
+                    && frame.midY >= window.minY
+                    && frame.midY <= window.maxY
+                if centerInside, element.isHittable, frame == lastFrame {
                     return true
                 }
-                lastFrame = frame
+                lastFrame = centerInside ? frame : .null
             } else {
                 lastFrame = .null
             }
@@ -296,42 +314,105 @@ final class ToroAppUITests: XCTestCase {
         return false
     }
 
-    /// Taps a field until the keyboard appears, proving focus.
-    /// A tap that lands while the logger scroll view still has
-    /// momentum (short CI window, field swiped into view) stops the
-    /// scroll instead of focusing, so wait for a stable frame,
-    /// tap, and retry.
-    private func tapsUntilKeyboard(
-        _ app: XCUIApplication, _ element: XCUIElement
+    /// Focuses a field, types, and verifies the text landed.
+    /// A bare synthesized tap does not focus this scroll-view
+    /// field on the CI simulator (iOS 26), however long we wait
+    /// for the keyboard afterwards, and element.typeText does
+    /// not focus either (it fails with 'no keyboard focus'). So
+    /// try tap, then a press (a longer touch the scroll view's
+    /// pan recognizer may accept as a tap), polling for the
+    /// keyboard by property access (which records no failures)
+    /// and typing through the app the moment it appears.
+    private func typesIntoField(
+        _ app: XCUIApplication, _ element: XCUIElement, _ text: String
     ) -> Bool {
-        guard waitsUntilStable(element) else { return false }
-        for _ in 0..<3 {
-            guard element.waitForExistence(timeout: 3) else { return false }
-            element.tap()
-            if app.keyboards.firstMatch.waitForExistence(timeout: 6) {
-                return true
+        for attempt in 0..<3 {
+            // Re-scroll and re-stabilize before every attempt:
+            // async content loads can shift the field below the
+            // fold seconds after an earlier hittable check, and a
+            // tap synthesized at an offscreen center focuses
+            // nothing. Scrolling also decays momentum before the
+            // stability poll accepts the frame.
+            guard scrollsToHittable(app, element),
+                  waitsUntilStable(app, element, timeout: 6)
+            else { continue }
+            if attempt == 1 {
+                element.press(forDuration: 0.5)
+            } else {
+                element.tap()
             }
-            Thread.sleep(forTimeInterval: 0.5)
+            let focusDeadline = Date().addingTimeInterval(4)
+            var focused = false
+            while Date() < focusDeadline {
+                if app.keyboards.firstMatch.exists {
+                    focused = true
+                    break
+                }
+                Thread.sleep(forTimeInterval: 0.2)
+            }
+            guard focused else { continue }
+            app.typeText(text)
+            // Tolerant check: synthesized keystrokes occasionally
+            // land twice ('6060'); the flow only needs the typed
+            // value present in this field, not exact equality.
+            // A mismatch usually means the keystrokes landed in
+            // the previously focused field (the keyboard was
+            // already up, so its presence proved nothing about
+            // this field); retry the whole attempt instead of
+            // giving up.
+            let deadline = Date().addingTimeInterval(5)
+            var landed = false
+            while Date() < deadline {
+                if ((element.value as? String) ?? "").hasSuffix(text) {
+                    landed = true
+                    break
+                }
+                Thread.sleep(forTimeInterval: 0.3)
+            }
+            if landed { return true }
         }
         return false
     }
 
-    /// Taps the keyboard accessory Done button added by the logger
-    /// and picker fields. Every set row contributes one (only the
-    /// focused row's is hittable), so tap the first hittable match.
+    /// The main window's frame in screen coordinates (element
+    /// frames use the same space). app.frame is not usable here:
+    /// its origin sits at zero while element frames are offset
+    /// by the status-bar area, skewing every comparison.
+    private func windowFrame(_ app: XCUIApplication) -> CGRect {
+        let window = app.windows.firstMatch
+        return window.exists ? window.frame : app.frame
+    }
+
+    /// Taps the keyboard accessory Done button. Every row
+    /// contributes a Done item; only the focused row's is
+    /// hittable. Resolving a hidden zero-frame item records a
+    /// hittability failure, and those items are present while
+    /// the accessory bar is still animating in — so first wait
+    /// for the keyboard frame to settle (polling the keyboard
+    /// element itself is always safe), then scan and tap the
+    /// first hittable candidate, by which point only the
+    /// visible item remains to resolve.
     private func tapKeyboardDone(_ app: XCUIApplication) {
-        let toolbarDones = app.toolbars.buttons.matching(identifier: "Done")
-        if toolbarDones.firstMatch.waitForExistence(timeout: 3) {
-            for candidate in toolbarDones.allElementsBoundByIndex
-            where candidate.isHittable {
-                candidate.tap()
-                return
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.waitForExistence(timeout: 5) else { return }
+        let deadline = Date().addingTimeInterval(8)
+        var lastFrame = CGRect.null
+        var stablePolls = 0
+        while Date() < deadline, stablePolls < 2 {
+            let frame = keyboard.frame
+            if !frame.isNull, frame != .zero, frame == lastFrame {
+                stablePolls += 1
+            } else {
+                stablePolls = 0
+                lastFrame = frame
             }
-            return
+            Thread.sleep(forTimeInterval: 0.3)
         }
-        let buttonDone = app.buttons.matching(identifier: "Done").firstMatch
-        if buttonDone.exists {
-            buttonDone.tap()
+        let dones = app.toolbars.buttons.matching(identifier: "Done")
+        for candidate in dones.allElementsBoundByIndex
+        where candidate.isHittable {
+            candidate.tap()
+            return
         }
     }
 
