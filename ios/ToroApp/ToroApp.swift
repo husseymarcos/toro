@@ -38,6 +38,53 @@ struct ToroApp: App {
         // BGTaskScheduler requires registration before launch
         // completes; App.init is that point.
         SyncBackgroundTask.register(engine: engine)
+
+        // UI-test seeding (#44 screenshots): `--seed-demo-run` puts
+        // one planned interval run in the store so the viewer and
+        // builder screenshots have real content. Never set in
+        // normal launches.
+        if ProcessInfo.processInfo.arguments.contains("--seed-demo-run") {
+            seedDemoRunIfNeeded(container: container)
+        }
+    }
+
+    private func seedDemoRunIfNeeded(container: ModelContainer) {
+        guard let demoID = UUID(uuidString: "00000000-0000-4000-8000-000000000044") else {
+            return
+        }
+        let context = ModelContext(container)
+        let existing = try? context.fetch(FetchDescriptor<Workout>(
+            predicate: #Predicate { $0.id == demoID }
+        )).first
+        guard existing == nil else { return }
+
+        var builder = RunBuilder.newRun(scheduledDate: CalendarDay(date: Date()))
+        builder.title = "Interval Builder"
+        builder.blocks[0] = .single(RunStepDraft(
+            stepType: .warmup, targetType: .time, targetValue: 600,
+            paceMinSecKm: 330, paceMaxSecKm: 360
+        ))
+        builder.addRepeatBlock(
+            work: RunStepDraft(
+                stepType: .interval, targetType: .distance, targetValue: 400,
+                paceMinSecKm: 270, paceMaxSecKm: 300
+            ),
+            recovery: RunStepDraft(
+                stepType: .recovery, targetType: .time, targetValue: 90
+            ),
+            count: 6
+        )
+        builder.addStep(RunStepDraft(
+            stepType: .cooldown, targetType: .time, targetValue: 300
+        ))
+
+        let dto = builder.makeWorkout(id: demoID, now: Date(), prior: nil)
+        let workout = Workout(dto: dto)
+        context.insert(workout)
+        for step in workout.enduranceSteps ?? [] {
+            context.insert(step)
+        }
+        try? context.save()
     }
 
     var body: some Scene {
