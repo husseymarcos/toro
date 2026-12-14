@@ -59,18 +59,30 @@ struct WorkoutLoggerView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Close") { dismiss() }
                 }
-                if let workout, WorkoutLogger.isActive(workout) {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Button(role: .destructive) {
-                                showingDiscardConfirm = true
-                            } label: {
-                                Label("Discard workout", systemImage: "trash")
-                            }
+                if workout != nil {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        // In the nav bar (not the scroll content) so it
+                        // is always reachable one-handed, even on short
+                        // screens where the list starts below the fold.
+                        Button {
+                            showingPicker = true
                         } label: {
-                            Image(systemName: "ellipsis.circle")
+                            Label("Add exercise", systemImage: "plus")
                         }
-                        .accessibilityLabel("Workout options")
+                        .accessibilityIdentifier("add-exercise-button")
+
+                        if let workout, WorkoutLogger.isActive(workout) {
+                            Menu {
+                                Button(role: .destructive) {
+                                    showingDiscardConfirm = true
+                                } label: {
+                                    Label("Discard workout", systemImage: "trash")
+                                }
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                            }
+                            .accessibilityLabel("Workout options")
+                        }
                     }
                 }
             }
@@ -134,20 +146,6 @@ struct WorkoutLoggerView: View {
                 ForEach(orderedExercises) { workoutExercise in
                     exerciseSection(workoutExercise, in: workout)
                 }
-
-                Button {
-                    showingPicker = true
-                } label: {
-                    Label("Add exercise", systemImage: "plus")
-                        .font(.toroHeading())
-                        .foregroundStyle(Color.fg)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .frame(minHeight: 44)
-                        .background(Color.surface, in: Capsule())
-                        .overlay { Capsule().strokeBorder(Color.line, lineWidth: 1) }
-                }
-                .accessibilityIdentifier("add-exercise-button")
 
                 Text("Saves on this phone first; syncs when you are back online.")
                     .font(.toroCaption())

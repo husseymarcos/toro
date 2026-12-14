@@ -146,10 +146,6 @@ final class ToroAppUITests: XCTestCase {
 
         let addExercise = app.buttons["add-exercise-button"]
         XCTAssertTrue(addExercise.waitForExistence(timeout: 10))
-        // The Add button can start below the fold (short CI window):
-        // scroll it clear of the sticky Finish bar before tapping,
-        // or the tap lands on Finish and dismisses the logger.
-        XCTAssertTrue(scrollsToHittable(app, addExercise))
         capture(app, named: "workout-empty")
 
         addExercise.tap()
