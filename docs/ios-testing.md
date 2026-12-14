@@ -70,6 +70,24 @@ To check reuse locally, run the compile-only command twice with a new
 `Cache hit` and `Cache miss` in the second build log. For CI comparisons,
 include cache restore and post-job save time in the job duration.
 
+### GitHub Actions benchmark
+
+[Run 49330884935](https://github.com/husseymarcos/toro/actions/runs/49330884935)
+used fresh macOS runners for each job. Both follow-up jobs restored
+the cold build’s cache independently. The edit added a private constant
+to `ContentView.swift`. Job times include setup and cache transfers,
+excluding queue time. Compile times cover the Xcode step.
+
+| Scenario | DerivedData job | CAS job | DerivedData compile | CAS compile |
+|---|---:|---:|---:|---:|
+| Cold | 137s | 136s | 116s | 120s |
+| Unchanged | 88s | 88s | 72s | 70s |
+| Swift edit | 128s | 69s | 95s | 54s |
+
+CAS logged 386 hits unchanged and 370 after the edit. With one job
+per configuration, runner and transfer variability limit how much
+of the 59-second improvement we can attribute to caching.
+
 ### Local benchmark at `9a5f7f2`
 
 M2 Pro, Xcode 27.2 (27B52), XcodeGen 2.49.1. Each trial started with
