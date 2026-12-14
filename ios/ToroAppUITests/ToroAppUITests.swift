@@ -498,8 +498,10 @@ final class ToroAppUITests: XCTestCase {
         let screen = app.descendants(matching: .any)["active-run-screen"]
         XCTAssertTrue(screen.waitForExistence(timeout: 10))
 
+        // Cold CI simulators can take well over 10 s to start
+        // recording the simulated feed; poll like the save wait.
         let remaining = app.staticTexts["active-run-remaining"]
-        XCTAssertTrue(remaining.waitForExistence(timeout: 10))
+        XCTAssertTrue(remaining.waitForExistence(timeout: 30))
         XCTAssertTrue(
             app.staticTexts["active-run-step"].waitForExistence(timeout: 10))
         settle()
