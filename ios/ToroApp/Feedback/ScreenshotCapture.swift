@@ -12,24 +12,69 @@ enum ScreenshotCapture {
     /// Backend limit: 5 MiB (5120 KB in the server validation).
     static let maxBytes = 5_242_880
 
-    /// JPEG of the current key window, compressed (and shrunk, if
-    /// needed) to at most `maxBytes`. Returns `nil` when no window
-    /// can be captured or even the smallest encoding is too large;
-    /// the sheet then offers feedback without a screenshot.
+    /// JPEG of the main window, compressed (and shrunk, if
+    /// needed) to at most `maxBytes`. Returns `nil` when no
+    /// window can be captured or even the smallest encoding is
+    /// too large; the sheet then offers feedback without a
+    /// screenshot.
+    ///
+    /// Windows are tried largest-first, skipping empty ones: a
+    /// zero-bounds auxiliary window (e.g. a keyboard-accessory
+    /// host) can be the key window on newer OSes, and capturing
+    /// it yields a zero-size image whose JPEG is always nil —
+    /// which silently dropped the screenshot offer in CI for
+    /// the readiness card's keyboard toolbar (#30). Each window
+    /// gets `drawHierarchy` (with and without forced screen
+    /// updates) and a `layer.render` fallback; blank results
+    /// (drawHierarchy declined) are skipped.
     static func captureJPEGData() -> Data? {
-        guard let window = keyWindow() else { return nil }
-        let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
-        let image = renderer.image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        for window in candidateWindows() {
+            for afterScreenUpdates in [true, false] {
+                let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+                let image = renderer.image { _ in
+                    window.drawHierarchy(
+                        in: window.bounds, afterScreenUpdates: afterScreenUpdates)
+                }
+                if !isBlank(image), let data = jpegData(fitting: image) {
+                    return data
+                }
+            }
+            let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+            let image = renderer.image { context in
+                window.layer.render(in: context.cgContext)
+            }
+            if !isBlank(image), let data = jpegData(fitting: image) {
+                return data
+            }
         }
-        return jpegData(fitting: image)
+        return nil
     }
 
-    private static func keyWindow() -> UIWindow? {
+    /// Non-empty windows, largest first (the main scene window
+    /// dwarfs any accessory/tooling window).
+    private static func candidateWindows() -> [UIWindow] {
         let scenes = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
-        return scenes.flatMap(\.windows).first { $0.isKeyWindow }
-            ?? scenes.first?.windows.first
+        return scenes.flatMap(\.windows)
+            .filter { !$0.bounds.isEmpty }
+            .sorted {
+                $0.bounds.width * $0.bounds.height
+                    > $1.bounds.width * $1.bounds.height
+            }
+    }
+
+    /// Whether the image is fully transparent (drawHierarchy
+    /// declined to render), sampled down to a single pixel.
+    private static func isBlank(_ image: UIImage) -> Bool {
+        guard image.size.width > 0, image.size.height > 0 else { return true }
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1))
+        let pixel = renderer.image { _ in
+            image.draw(in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        guard let data = pixel.cgImage?.dataProvider?.data,
+              let bytes = CFDataGetBytePtr(data), CFDataGetLength(data) >= 4
+        else { return false }
+        return bytes[3] == 0
     }
 
     private static func jpegData(fitting image: UIImage) -> Data? {
