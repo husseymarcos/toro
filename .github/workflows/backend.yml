@@ -18,7 +18,8 @@ permissions:
 
 concurrency:
   group: backend-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel main/merge-group/nightly runs: they are the full-suite gate.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend:
