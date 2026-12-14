@@ -3,9 +3,11 @@ name: iOS
 # Speed layout (see PR that introduced it):
 # - pull_request: unit tests + a compile-only build. No simulator
 #   boot, no UI test execution. Warm-cache target is ~1 minute.
-# - push to main + nightly schedule: the full UI suite, sharded
-#   across parallel jobs. UI tests cost minutes, so they guard
-#   main instead of slowing every PR iteration.
+# - push to main + nightly schedule + merge_group: the full UI
+#   suite, sharded across parallel jobs. UI tests cost minutes,
+#   so they guard main (and the merge queue, when enabled)
+#   instead of slowing every PR iteration. Selection only
+#   narrows PR feedback; the merge queue runs everything.
 # - Branch pushes do not trigger a second run: pull_request alone
 #   covers them (the old push+pull_request pair ran everything twice).
 
@@ -21,6 +23,8 @@ on:
       - ".github/workflows/ios.yml"
   schedule:
     - cron: "23 6 * * *"
+  merge_group:
+    branches: [main]
 
 permissions:
   contents: read
@@ -34,8 +38,14 @@ jobs:
     name: unit (ToroKit)
     runs-on: macos-latest
     timeout-minutes: 10
+    env:
+      JOB_BUDGET_SECONDS: "120"
     steps:
+      - name: Record job start
+        run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
+        with:
+          filter: blob:none
       - name: Check for hard-coded colors outside the generated tokens
         run: |
           # Obsidian Ember tokens live only in design/generated/ToroTokens.swift
@@ -54,13 +64,29 @@ jobs:
       - name: Test ToroKit (no simulator)
         run: swift test --package-path ios/ToroKit
 
+      - name: Enforce time budget
+        if: always()
+        run: |
+          elapsed=$(( $(date +%s) - ${JOB_START_EPOCH:-0} ))
+          echo "elapsed=${elapsed}s budget=${JOB_BUDGET_SECONDS}s"
+          if [ "$elapsed" -gt "$JOB_BUDGET_SECONDS" ]; then
+            echo "::error::Job exceeded ${JOB_BUDGET_SECONDS}s budget (${elapsed}s). If this is the new normal, raise it with timings in the PR."
+            exit 1
+          fi
+
   build:
     name: build
     if: github.event_name == 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 10
+    env:
+      JOB_BUDGET_SECONDS: "300"
     steps:
+      - name: Record job start
+        run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
+        with:
+          filter: blob:none
       - name: Fetch XcodeGen (pinned binary; brew install takes minutes)
         run: |
           curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
@@ -87,11 +113,23 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Enforce time budget
+        if: always()
+        run: |
+          elapsed=$(( $(date +%s) - ${JOB_START_EPOCH:-0} ))
+          echo "elapsed=${elapsed}s budget=${JOB_BUDGET_SECONDS}s"
+          if [ "$elapsed" -gt "$JOB_BUDGET_SECONDS" ]; then
+            echo "::error::Job exceeded ${JOB_BUDGET_SECONDS}s budget (${elapsed}s). If this is the new normal, raise it with timings in the PR."
+            exit 1
+          fi
+
   ui:
     name: ui (${{ matrix.shard }})
     if: github.event_name != 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 30
+    env:
+      JOB_BUDGET_SECONDS: "1200"
     strategy:
       fail-fast: false
       matrix:
@@ -103,7 +141,11 @@ jobs:
           - shard: tabs
             tests: testCapturesEachTab testFeedbackSheetCapturesScreenshotAndSubmits
     steps:
+      - name: Record job start
+        run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
+        with:
+          filter: blob:none
       - name: Fetch XcodeGen (pinned binary; brew install takes minutes)
         run: |
           curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
@@ -159,3 +201,13 @@ jobs:
             -destination "id=${{ steps.simulator.outputs.id }}" \
             "${ARGS[@]}" \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Enforce time budget
+        if: always()
+        run: |
+          elapsed=$(( $(date +%s) - ${JOB_START_EPOCH:-0} ))
+          echo "elapsed=${elapsed}s budget=${JOB_BUDGET_SECONDS}s"
+          if [ "$elapsed" -gt "$JOB_BUDGET_SECONDS" ]; then
+            echo "::error::Job exceeded ${JOB_BUDGET_SECONDS}s budget (${elapsed}s). If this is the new normal, raise it with timings in the PR."
+            exit 1
+          fi
