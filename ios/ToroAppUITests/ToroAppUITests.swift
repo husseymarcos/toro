@@ -146,7 +146,10 @@ final class ToroAppUITests: XCTestCase {
 
         let addExercise = app.buttons["add-exercise-button"]
         XCTAssertTrue(addExercise.waitForExistence(timeout: 10))
-        waitHittable(addExercise)
+        // The Add button can start below the fold (short CI window):
+        // scroll it clear of the sticky Finish bar before tapping,
+        // or the tap lands on Finish and dismisses the logger.
+        XCTAssertTrue(scrollsToHittable(app, addExercise))
         capture(app, named: "workout-empty")
 
         addExercise.tap()
@@ -162,6 +165,7 @@ final class ToroAppUITests: XCTestCase {
                 \(app.debugDescription)
                 """)
         }
+        XCTAssertTrue(scrollsToHittable(app, nameField))
         nameField.tap()
         nameField.typeText("Bench Press")
         tapKeyboardDone(app)
@@ -174,6 +178,7 @@ final class ToroAppUITests: XCTestCase {
         XCTAssertTrue(weightField.waitForExistence(timeout: 10))
         capture(app, named: "workout-sets")
 
+        XCTAssertTrue(scrollsToHittable(app, weightField))
         weightField.tap()
         weightField.typeText("60")
         tapKeyboardDone(app)
@@ -202,16 +207,7 @@ final class ToroAppUITests: XCTestCase {
             "Finishing must return to Today with no active workout")
     }
 
-    /// Polls until the element is hittable (used to let the
-    /// full-screen logger presentation settle before tapping).
-    private func waitHittable(_ element: XCUIElement) {
-        for _ in 0..<25 {
-            if element.isHittable { return }
-            Thread.sleep(forTimeInterval: 0.2)
-        }
-    }
-
-    /// Waits for the picker sheet's name field, helping it along
+    /// Waits for the picker's name field, helping it along
     /// the way a user would: if the sheet did not present (the
     /// Add button is still hittable underneath), tap Add again;
     /// otherwise swipe up so below-the-fold content renders.
