@@ -175,16 +175,24 @@ final class ToroAppUITests: XCTestCase {
         capture(app, named: "workout-sets")
 
         XCTAssertTrue(scrollsToHittable(app, weightField))
-        XCTAssertTrue(
-            tapsUntilKeyboard(app, weightField),
-            "Tapping the weight field must focus it and raise the keyboard")
+        if !tapsUntilKeyboard(app, weightField) {
+            XCTFail("""
+                Weight field never focused: exists=\\(weightField.exists) \
+                hittable=\\(weightField.isHittable)
+                \\(app.debugDescription)
+                """)
+        }
         app.typeText("60")
         tapKeyboardDone(app)
         let repsField = app.textFields["set-reps-field"].firstMatch
         XCTAssertTrue(repsField.waitForExistence(timeout: 5))
-        XCTAssertTrue(
-            tapsUntilKeyboard(app, repsField),
-            "Tapping the reps field must focus it and raise the keyboard")
+        if !tapsUntilKeyboard(app, repsField) {
+            XCTFail("""
+                Reps field never focused: exists=\\(repsField.exists) \
+                hittable=\\(repsField.isHittable)
+                \\(app.debugDescription)
+                """)
+        }
         app.typeText("8")
         tapKeyboardDone(app)
 
@@ -238,29 +246,69 @@ final class ToroAppUITests: XCTestCase {
         return element.exists
     }
 
-    /// Swipes the frontmost scroll view up until the element is
-    /// hittable (Today's start button sits below the recorder card).
+    /// Swipes the frontmost scroll view until the element is
+    /// hittable. Elements below the fold need swipe-up; elements
+    /// left above the fold (the done button after keyboard-driven
+    /// scrolling on a short window) need swipe-down, so try up
+    /// first, then down, then up again.
     private func scrollsToHittable(
         _ app: XCUIApplication, _ element: XCUIElement
     ) -> Bool {
-        for _ in 0..<8 {
-            if element.isHittable { return true }
+        if element.isHittable { return true }
+        for _ in 0..<6 {
             app.swipeUp()
+            if element.isHittable { return true }
+        }
+        for _ in 0..<10 {
+            app.swipeDown()
+            if element.isHittable { return true }
+        }
+        for _ in 0..<4 {
+            app.swipeUp()
+            if element.isHittable { return true }
         }
         return element.isHittable
+    }
+
+    /// Waits until the element exists, is hittable, and its frame
+    /// stopped moving. On slow CI the picker pop transition (and
+    /// the relayout after it) runs for seconds; interacting during
+    /// it taps stale coordinates and the element can briefly leave
+    /// the accessibility tree. Property polls (exists, isHittable,
+    /// frame) do not record failures the way actions do.
+    private func waitsUntilStable(
+        _ element: XCUIElement, timeout: TimeInterval = 10
+    ) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        var lastFrame = CGRect.null
+        while Date() < deadline {
+            if element.exists, element.isHittable {
+                let frame = element.frame
+                if frame == lastFrame, !frame.isNull, frame != .zero {
+                    return true
+                }
+                lastFrame = frame
+            } else {
+                lastFrame = .null
+            }
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+        return false
     }
 
     /// Taps a field until the keyboard appears, proving focus.
     /// A tap that lands while the logger scroll view still has
     /// momentum (short CI window, field swiped into view) stops the
-    /// scroll instead of focusing, so settle, tap, and retry.
+    /// scroll instead of focusing, so wait for a stable frame,
+    /// tap, and retry.
     private func tapsUntilKeyboard(
         _ app: XCUIApplication, _ element: XCUIElement
     ) -> Bool {
-        Thread.sleep(forTimeInterval: 1.0)
+        guard waitsUntilStable(element) else { return false }
         for _ in 0..<3 {
+            guard element.waitForExistence(timeout: 3) else { return false }
             element.tap()
-            if app.keyboards.firstMatch.waitForExistence(timeout: 3) {
+            if app.keyboards.firstMatch.waitForExistence(timeout: 6) {
                 return true
             }
             Thread.sleep(forTimeInterval: 0.5)
