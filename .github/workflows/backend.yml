@@ -2,6 +2,7 @@ name: Backend
 
 on:
   push:
+    branches: [main]
     paths:
       - "backend/**"
       - ".github/workflows/backend.yml"
@@ -9,14 +10,23 @@ on:
     paths:
       - "backend/**"
       - ".github/workflows/backend.yml"
+  merge_group:
+    branches: [main]
 
 permissions:
   contents: read
+
+concurrency:
+  group: backend-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   backend:
     name: backend
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      JOB_BUDGET_SECONDS: "240"
     defaults:
       run:
         working-directory: backend
@@ -35,11 +45,21 @@ jobs:
           --health-timeout 3s
           --health-retries 10
     steps:
+      - name: Record job start
+        run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
+        with:
+          filter: blob:none
       - uses: actions/setup-go@v5
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/go-build
+          key: gocache-${{ runner.os }}-${{ hashFiles('backend/go.sum') }}-${{ hashFiles('backend/**') }}
+          restore-keys: |
+            gocache-${{ runner.os }}-${{ hashFiles('backend/go.sum') }}-
       - name: Set up environment
         run: |
           cp .env.example .env
@@ -60,14 +80,31 @@ jobs:
           DB_PASSWORD: postgres
         run: ./app migrate --force
 
+      - name: Enforce time budget
+        if: always()
+        run: |
+          elapsed=$(( $(date +%s) - ${JOB_START_EPOCH:-0} ))
+          echo "elapsed=${elapsed}s budget=${JOB_BUDGET_SECONDS}s"
+          if [ "$elapsed" -gt "$JOB_BUDGET_SECONDS" ]; then
+            echo "::error::Job exceeded ${JOB_BUDGET_SECONDS}s budget (${elapsed}s). If this is the new normal, raise it with timings in the PR."
+            exit 1
+          fi
+
   frontend:
     name: frontend
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      JOB_BUDGET_SECONDS: "120"
     defaults:
       run:
         working-directory: backend
     steps:
+      - name: Record job start
+        run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
+        with:
+          filter: blob:none
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -81,3 +118,13 @@ jobs:
         run: npm run check
       - name: Build
         run: npm run build
+
+      - name: Enforce time budget
+        if: always()
+        run: |
+          elapsed=$(( $(date +%s) - ${JOB_START_EPOCH:-0} ))
+          echo "elapsed=${elapsed}s budget=${JOB_BUDGET_SECONDS}s"
+          if [ "$elapsed" -gt "$JOB_BUDGET_SECONDS" ]; then
+            echo "::error::Job exceeded ${JOB_BUDGET_SECONDS}s budget (${elapsed}s). If this is the new normal, raise it with timings in the PR."
+            exit 1
+          fi
