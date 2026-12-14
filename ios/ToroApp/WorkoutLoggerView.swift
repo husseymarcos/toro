@@ -91,9 +91,11 @@ struct WorkoutLoggerView: View {
             } message: {
                 Text(errorMessage ?? "")
             }
-            .sheet(isPresented: $showingPicker) {
+            .navigationDestination(isPresented: $showingPicker) {
                 if let workout {
-                    ExercisePickerView(workout: workout, logger: logger)
+                    ExercisePickerView(workout: workout, logger: logger) {
+                        showingPicker = false
+                    }
                 }
             }
         }

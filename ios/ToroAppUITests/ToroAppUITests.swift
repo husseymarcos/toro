@@ -153,7 +153,7 @@ final class ToroAppUITests: XCTestCase {
         let nameField = app.textFields["custom-exercise-name"]
         XCTAssertTrue(
             waitForPickerField(app, nameField: nameField, addExercise: addExercise),
-            "Picker sheet should present with the custom-exercise field")
+            "Picker should present with the custom-exercise field")
         nameField.tap()
         nameField.typeText("Bench Press")
         tapKeyboardDone(app)

@@ -2,16 +2,18 @@ import SwiftData
 import SwiftUI
 import ToroKit
 
-/// Add-exercise sheet for the workout logger (#33): pick from the
+/// Add-exercise picker for the workout logger (#33): pick from the
 /// local exercise library, or create a custom exercise on the spot
 /// (saved locally and synced through the outbox like everything
 /// else, so it works before the library has ever synced).
 struct ExercisePickerView: View {
     var workout: Workout
     var logger: WorkoutLogger
+    /// Pops back to the logger (the picker is pushed, not sheeted —
+    /// nested sheet-in-cover presentation proved unreliable in CI).
+    var onFinish: () -> Void
 
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.dismiss) private var dismiss
     @Query(sort: [SortDescriptor(\Exercise.name)])
     private var exercises: [Exercise]
     @State private var customName = ""
@@ -103,7 +105,7 @@ struct ExercisePickerView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel") { onFinish() }
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -146,7 +148,7 @@ struct ExercisePickerView: View {
     private func add(_ exercise: Exercise) {
         do {
             _ = try logger.addExercise(exercise, to: workout, in: modelContext)
-            dismiss()
+            onFinish()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -159,7 +161,7 @@ struct ExercisePickerView: View {
                 name: trimmedCustomName,
                 primaryMuscle: muscle.isEmpty ? "General" : muscle,
                 to: workout, in: modelContext)
-            dismiss()
+            onFinish()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -176,7 +178,7 @@ struct ExercisePickerView: View {
         isCustom: false, clientUpdatedAt: .now))
     try! context.save() // swiftlint:disable:this force_try
 
-    return ExercisePickerView(workout: workout, logger: logger)
+    return ExercisePickerView(workout: workout, logger: logger, onFinish: {})
         .environment(\.colorScheme, .dark)
         .modelContainer(container)
 }
