@@ -175,17 +175,15 @@ final class ToroAppUITests: XCTestCase {
         capture(app, named: "workout-sets")
 
         XCTAssertTrue(scrollsToHittable(app, weightField))
-        weightField.tap()
         XCTAssertTrue(
-            app.keyboards.firstMatch.waitForExistence(timeout: 10),
+            tapsUntilKeyboard(app, weightField),
             "Tapping the weight field must focus it and raise the keyboard")
         app.typeText("60")
         tapKeyboardDone(app)
         let repsField = app.textFields["set-reps-field"].firstMatch
         XCTAssertTrue(repsField.waitForExistence(timeout: 5))
-        repsField.tap()
         XCTAssertTrue(
-            app.keyboards.firstMatch.waitForExistence(timeout: 10),
+            tapsUntilKeyboard(app, repsField),
             "Tapping the reps field must focus it and raise the keyboard")
         app.typeText("8")
         tapKeyboardDone(app)
@@ -250,6 +248,24 @@ final class ToroAppUITests: XCTestCase {
             app.swipeUp()
         }
         return element.isHittable
+    }
+
+    /// Taps a field until the keyboard appears, proving focus.
+    /// A tap that lands while the logger scroll view still has
+    /// momentum (short CI window, field swiped into view) stops the
+    /// scroll instead of focusing, so settle, tap, and retry.
+    private func tapsUntilKeyboard(
+        _ app: XCUIApplication, _ element: XCUIElement
+    ) -> Bool {
+        Thread.sleep(forTimeInterval: 1.0)
+        for _ in 0..<3 {
+            element.tap()
+            if app.keyboards.firstMatch.waitForExistence(timeout: 3) {
+                return true
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return false
     }
 
     /// Taps the keyboard accessory Done button added by the logger
