@@ -176,11 +176,17 @@ final class ToroAppUITests: XCTestCase {
 
         XCTAssertTrue(scrollsToHittable(app, weightField))
         weightField.tap()
+        XCTAssertTrue(
+            app.keyboards.firstMatch.waitForExistence(timeout: 10),
+            "Tapping the weight field must focus it and raise the keyboard")
         app.typeText("60")
         tapKeyboardDone(app)
         let repsField = app.textFields["set-reps-field"].firstMatch
         XCTAssertTrue(repsField.waitForExistence(timeout: 5))
         repsField.tap()
+        XCTAssertTrue(
+            app.keyboards.firstMatch.waitForExistence(timeout: 10),
+            "Tapping the reps field must focus it and raise the keyboard")
         app.typeText("8")
         tapKeyboardDone(app)
 
