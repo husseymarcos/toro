@@ -176,12 +176,12 @@ final class ToroAppUITests: XCTestCase {
 
         XCTAssertTrue(scrollsToHittable(app, weightField))
         weightField.tap()
-        weightField.typeText("60")
+        app.typeText("60")
         tapKeyboardDone(app)
         let repsField = app.textFields["set-reps-field"].firstMatch
         XCTAssertTrue(repsField.waitForExistence(timeout: 5))
         repsField.tap()
-        repsField.typeText("8")
+        app.typeText("8")
         tapKeyboardDone(app)
 
         let done = app.buttons["Mark set done"].firstMatch
