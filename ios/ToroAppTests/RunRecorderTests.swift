@@ -100,6 +100,24 @@ final class RunRecorderTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(run.pausedDurationSeconds, 0)
     }
 
+    func testPauseOffsetStampedAtAcceptance() {
+        let recorder = RunRecorder()
+        recorder.beginRecording()
+        recorder.ingest(fix(at: 0))
+        recorder.ingest(fix(at: 10, latitude: 0.001))
+        recorder.pause()
+        recorder.resume()
+        recorder.ingest(fix(at: 70, latitude: 0.002))
+
+        XCTAssertEqual(recorder.samples.count, 3)
+        XCTAssertEqual(recorder.samples[0].pauseOffsetSeconds, 0)
+        XCTAssertEqual(recorder.samples[1].pauseOffsetSeconds, 0)
+        XCTAssertGreaterThan(
+            recorder.samples[2].pauseOffsetSeconds,
+            recorder.samples[1].pauseOffsetSeconds,
+            "post-resume fixes carry the completed pause offset")
+    }
+
     func testAuthorizationMapping() {
         XCTAssertEqual(LocationAuthorization(.notDetermined), .notDetermined)
         XCTAssertEqual(LocationAuthorization(.denied), .denied)

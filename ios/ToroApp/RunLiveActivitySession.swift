@@ -8,12 +8,19 @@ import ToroKit
 /// pushes throttled state as samples arrive, reflects pause at once,
 /// and ends the activity when the recorder finishes.
 ///
-/// The active-run screen (#45) replaces the current placeholder
-/// recorder screen; it can reuse this session (or its controller)
-/// unchanged. Until structured workouts reach the app, the session
-/// runs free-form: no steps, activity title "Free run".
+/// The active-run screen (#45) drives this session through
+/// `RunSession`, which receives the engine's events (`onEvents`, for
+/// the voice coach) and the same content state the Live Activity
+/// shows (`onState`, for the big-numeral screen) — one engine feeds
+/// every surface, so they can never disagree.
 @MainActor
 final class RunLiveActivitySession<B: RunActivityBackend> {
+    /// Engine events for each ingested sample, in order. The single
+    /// consumer of the recorder's sample stream is this session, so
+    /// event consumers subscribe here instead of iterating the stream.
+    var onEvents: (([RunEvent]) -> Void)?
+    /// The content state behind every Live Activity update.
+    var onState: ((RunActivityContentState) -> Void)?
     private let steps: [EnduranceStep]
     private let title: String?
     private let controller: RunLiveActivityController<B>
@@ -25,6 +32,14 @@ final class RunLiveActivitySession<B: RunActivityBackend> {
 
     private var startedActivity = false
     private var firstSampleAt: Date?
+    private var lastSampleAt: Date?
+    /// Cumulative distance through the last sample this session
+    /// consumed, and that sample. The engine must see the distance
+    /// at each sample's own moment: Core Location can deliver a
+    /// batch of fixes at once, and the recorder's latest total
+    /// would otherwise stamp the whole batch with its final distance.
+    private var engineDistanceMeters = 0.0
+    private var lastEngineSample: RunSample?
     private var accumulatedPause: TimeInterval = 0
     private var pausedAt: Date?
 
@@ -81,6 +96,9 @@ final class RunLiveActivitySession<B: RunActivityBackend> {
     private func resetRunState() {
         startedActivity = false
         firstSampleAt = nil
+        lastSampleAt = nil
+        engineDistanceMeters = 0
+        lastEngineSample = nil
         accumulatedPause = 0
         pausedAt = nil
     }
@@ -102,6 +120,7 @@ final class RunLiveActivitySession<B: RunActivityBackend> {
         case .paused:
             pausedAt = now
             let paused = currentState(isPaused: true, now: now)
+            onState?(paused)
             Task { @MainActor [weak self] in
                 await self?.controller.update(paused, now: now)
             }
@@ -118,16 +137,39 @@ final class RunLiveActivitySession<B: RunActivityBackend> {
         }
     }
 
+    /// The state the Live Activity would show right now. The active
+    /// screen polls this on a timer so elapsed keeps counting between
+    /// GPS samples.
+    func currentContentState(now: Date = Date()) -> RunActivityContentState {
+        currentState(isPaused: recorder?.state == .paused, now: now)
+    }
+
     private func handleSample(_ sample: RunSample) async {
         guard let recorder else { return }
         if firstSampleAt == nil { firstSampleAt = sample.timestamp }
-        engine?.ingest(RunEngineSample(
-            timestamp: sample.timestamp,
-            distanceMeters: recorder.currentDistanceMeters))
-        await controller.update(currentState(isPaused: recorder.state == .paused))
+        lastSampleAt = sample.timestamp
+        if let last = lastEngineSample, !sample.startsNewSegment {
+            engineDistanceMeters += RunMetrics.distanceMeters(from: last, to: sample)
+        }
+        lastEngineSample = sample
+        // Engine time excludes pauses, using the offset stamped on
+        // the fix at acceptance: a timed step paused past its target
+        // must not complete on the first fix after resume, and a fix
+        // buffered before the pause must not pick up the post-resume
+        // offset and fall out of order.
+        let events = engine?.ingest(RunEngineSample(
+            timestamp: sample.timestamp.addingTimeInterval(-sample.pauseOffsetSeconds),
+            distanceMeters: engineDistanceMeters)) ?? []
+        if !events.isEmpty { onEvents?(events) }
+        let state = currentState(isPaused: recorder.state == .paused)
+        onState?(state)
+        await controller.update(state)
     }
 
     private func currentState(isPaused: Bool, now: Date = Date()) -> RunActivityContentState {
+        // Elapsed runs on the samples' timeline: a simulated run's
+        // timestamps lead the wall clock and must not read near zero.
+        let now = max(now, lastSampleAt ?? now)
         let pace: Double?
         if let enginePace = engine?.currentPaceSecPerKm {
             pace = enginePace
@@ -139,7 +181,9 @@ final class RunLiveActivitySession<B: RunActivityBackend> {
             stepCount: steps.count,
             remainingValue: engine?.currentStepRemaining,
             elapsedSeconds: activeElapsedSeconds(now: now),
-            distanceMeters: recorder?.currentDistanceMeters ?? 0,
+            distanceMeters: engine == nil
+                ? (recorder?.currentDistanceMeters ?? 0)
+                : engineDistanceMeters,
             paceSecPerKm: pace,
             isPaused: isPaused)
     }

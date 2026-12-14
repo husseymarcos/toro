@@ -114,6 +114,7 @@ struct RunWorkoutDetailView: View {
     let workoutID: UUID
     @Query private var workouts: [Workout]
     @State private var showingBuilder = false
+    @State private var showingActiveRun = false
 
     private var workout: WorkoutDTO? {
         workouts.first { $0.id == workoutID }?.dto
@@ -145,6 +146,9 @@ struct RunWorkoutDetailView: View {
                 RunBuilderView(existing: workout)
             }
         }
+        .fullScreenCover(isPresented: $showingActiveRun) {
+            ActiveRunView(workout: workout)
+        }
     }
 
     @ViewBuilder
@@ -161,6 +165,13 @@ struct RunWorkoutDetailView: View {
                             .font(.toroCaption())
                             .foregroundStyle(Color.muted)
                     }
+                }
+
+                if workout.status == .planned {
+                    Button("Start run") { showingActiveRun = true }
+                        .accessibilityIdentifier("start-run-button")
+                        .buttonStyle(.borderedProminent)
+                        .frame(maxWidth: .infinity)
                 }
 
                 ToroCard {

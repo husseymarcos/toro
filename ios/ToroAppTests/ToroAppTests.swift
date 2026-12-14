@@ -21,9 +21,7 @@ final class ToroAppTests: XCTestCase {
     }
 
     func testEachTabBuilds() {
-        MainActor.assumeIsolated {
-            _ = TodayTabView(recorder: RunRecorder(), speaker: VoiceCoachSpeaker()) {}
-        }
+        _ = TodayTabView()
         _ = PlanTabView()
         _ = ProgressTabView()
         _ = SettingsTabView()

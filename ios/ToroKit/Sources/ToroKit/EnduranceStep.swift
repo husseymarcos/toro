@@ -34,6 +34,21 @@ public struct EnduranceStep: Equatable, Sendable {
     public let paceMaxSecPerKm: Double?
     public let hrZone: String?
 
+    /// The engine-side step for a stored `endurance_steps` row: pace
+    /// bounds convert from the DTO's whole sec/km to the engine's
+    /// fractional form.
+    public init(dto: EnduranceStepDTO) {
+        self.init(
+            index: dto.stepIndex,
+            type: dto.stepType.enduranceStepType,
+            targetType: dto.targetType.enduranceTargetType,
+            targetValue: dto.targetValue,
+            paceMinSecPerKm: dto.paceMinSecKm.map(Double.init),
+            paceMaxSecPerKm: dto.paceMaxSecKm.map(Double.init),
+            hrZone: dto.hrZone
+        )
+    }
+
     public init(
         index: Int,
         type: StepType,

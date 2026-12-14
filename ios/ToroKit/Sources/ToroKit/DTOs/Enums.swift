@@ -26,6 +26,30 @@ public enum TargetType: String, Codable, Sendable, CaseIterable {
     case time, distance
 }
 
+extension StepType {
+    /// The `RunEngine`-side counterpart (`EnduranceStep.StepType`);
+    /// cases and raw values match by construction.
+    public var enduranceStepType: EnduranceStep.StepType {
+        switch self {
+        case .warmup: return .warmup
+        case .interval: return .interval
+        case .recovery: return .recovery
+        case .steady: return .steady
+        case .cooldown: return .cooldown
+        }
+    }
+}
+
+extension TargetType {
+    /// The `RunEngine`-side counterpart (`EnduranceStep.TargetType`).
+    public var enduranceTargetType: EnduranceStep.TargetType {
+        switch self {
+        case .time: return .time
+        case .distance: return .distance
+        }
+    }
+}
+
 public enum SwimEnvironment: String, Codable, Sendable, CaseIterable {
     case pool, openWater = "open_water"
 }

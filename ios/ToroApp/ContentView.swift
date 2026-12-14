@@ -32,32 +32,27 @@ enum AppTab: CaseIterable {
 ///
 /// Sync (#29): the engine starts watching connectivity with the
 /// shell, and every return to the foreground triggers a sync.
+/// Active runs (#45) are presented modally by their entry screens;
+/// the recorder, speaker, and Live Activity live inside the
+/// per-run `RunSession`, so no run state belongs to the shell.
 struct ContentView: View {
     @Environment(SyncEngine.self) private var syncEngine
     @Environment(\.scenePhase) private var scenePhase
     @State private var selection: AppTab = .today
-    // Owned here so a recording survives tab switches (#41 GPS recorder).
-    // The voice coach speaker (#42) lives here too, so recorder resets
-    // stop any cue still speaking. The run Live Activity session (#43)
-    // lives here so recorder resets reattach it to the new recorder;
-    // structured steps arrive with #44/#45, until then runs are free-form.
-    @State private var recorder = RunRecorder()
-    @State private var speaker = VoiceCoachSpeaker()
     // Feedback quick capture (#53): persistent button below, plus an
     // optional shake (Settings toggle) — both open the same sheet.
     @AppStorage("feedback.shakeEnabled") private var shakeToFeedback = true
     @State private var showingFeedback = false
     @State private var feedbackScreenshotData: Data?
-    @State private var session = RunLiveActivitySession<ActivityKitRunActivityBackend>(
-        controller: RunLiveActivityController<ActivityKitRunActivityBackend>())
+    // Simulator GPX run (#45): `--simulate-gpx-run` presents the
+    // scripted interval run full-screen, like `--seed-demo-run`.
+    @State private var showingSimulation = ProcessInfo.processInfo.arguments
+        .contains("--simulate-gpx-run")
 
     var body: some View {
         TabView(selection: $selection) {
             Tab(AppTab.today.title, systemImage: AppTab.today.systemImage, value: .today) {
-                TodayTabView(recorder: recorder, speaker: speaker) {
-                    speaker.stop()
-                    recorder = RunRecorder()
-                }
+                TodayTabView()
             }
             Tab(AppTab.plan.title, systemImage: AppTab.plan.systemImage, value: .plan) {
                 PlanTabView()
@@ -100,9 +95,12 @@ struct ContentView: View {
                 Task { await syncEngine.syncNow() }
             }
         }
-        .onAppear { session.attach(to: recorder) }
-        .onChange(of: ObjectIdentifier(recorder)) { _, _ in
-            session.attach(to: recorder)
+        .fullScreenCover(isPresented: $showingSimulation) {
+            if let simulation = RunSimulation.make() {
+                ActiveRunView(
+                    workout: simulation.workout,
+                    simulationSamples: simulation.samples)
+            }
         }
     }
 

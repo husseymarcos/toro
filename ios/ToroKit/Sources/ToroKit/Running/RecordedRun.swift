@@ -40,4 +40,46 @@ public struct RecordedRun: Equatable, Sendable {
     public var activeDurationSeconds: TimeInterval {
         max(0, endedAt.timeIntervalSince(startedAt) - pausedDurationSeconds)
     }
+
+    /// Active duration over total distance in sec/km, or nil when no
+    /// distance was covered.
+    public var avgPaceSecPerKm: Double? {
+        guard totalDistanceMeters > 0 else { return nil }
+        return activeDurationSeconds / totalDistanceMeters * 1000
+    }
+
+    /// Per-kilometre splits: each whole kilometre's wall-clock duration
+    /// and average pace, with boundary times linearly interpolated
+    /// inside the straddling leg (the same rule `RunEngine` uses for
+    /// its split events). Legs crossing a segment break add no
+    /// distance, so pause gaps never manufacture a split.
+    public var splits: [SplitDTO] {
+        guard samples.count > 1 else { return [] }
+        var splits: [SplitDTO] = []
+        var coveredMeters = 0.0
+        var nextKm = 1
+        var boundaryStart = samples[0].timestamp
+        for index in 1..<samples.count where !samples[index].startsNewSegment {
+            let previous = samples[index - 1]
+            let current = samples[index]
+            let legMeters = RunMetrics.distanceMeters(from: previous, to: current)
+            let legStartMeters = coveredMeters
+            let legEndMeters = coveredMeters + legMeters
+            while legEndMeters >= Double(nextKm) * 1000 {
+                let boundary = Double(nextKm) * 1000
+                let fraction = legMeters > 0
+                    ? (boundary - legStartMeters) / legMeters : 0
+                let boundaryTime = previous.timestamp.addingTimeInterval(
+                    fraction * current.timestamp.timeIntervalSince(previous.timestamp))
+                let duration = boundaryTime.timeIntervalSince(boundaryStart)
+                splits.append(SplitDTO(
+                    index: nextKm - 1, distanceM: 1000,
+                    durationSec: Int(duration.rounded()), avgPaceSecKm: duration))
+                boundaryStart = boundaryTime
+                nextKm += 1
+            }
+            coveredMeters = legEndMeters
+        }
+        return splits
+    }
 }
