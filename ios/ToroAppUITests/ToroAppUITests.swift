@@ -382,8 +382,15 @@ final class ToroAppUITests: XCTestCase {
                 }
                 Thread.sleep(forTimeInterval: 0.2)
             }
-            guard focused else { continue }
-            app.typeText(text)
+            if focused {
+                app.typeText(text)
+            } else {
+                // The tap synthesized but the keyboard never
+                // appeared (CI reps field after a Done dismissal).
+                // Typing on the element itself focuses it — the
+                // pattern the picker name field uses in CI.
+                element.typeText(text)
+            }
             // Tolerant check: synthesized keystrokes occasionally
             // land twice ('6060'); the flow only needs the typed
             // value present in this field, not exact equality.
@@ -491,7 +498,8 @@ final class ToroAppUITests: XCTestCase {
 
         let remaining = app.staticTexts["active-run-remaining"]
         XCTAssertTrue(remaining.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["active-run-step"].exists)
+        XCTAssertTrue(
+            app.staticTexts["active-run-step"].waitForExistence(timeout: 10))
         settle()
         capture(app, named: "active-run")
 
