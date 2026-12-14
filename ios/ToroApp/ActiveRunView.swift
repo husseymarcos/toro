@@ -31,8 +31,9 @@ private struct ActiveRunStat: View {
 /// toggles; while running it shows the current step, what remains
 /// of it, live pace, distance, and elapsed — the same state the
 /// Live Activity shows; Finish asks for session RPE and shoe, then
-/// saves the completed run offline-first. Discard abandons the run
-/// and deletes nothing.
+/// saves the completed run offline-first and lands on its stored
+/// post-run review (#46). Discard abandons the run and deletes
+/// nothing.
 struct ActiveRunView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -72,6 +73,11 @@ struct ActiveRunView: View {
 
     var body: some View {
         NavigationStack {
+            if session.phase == .saved {
+                // Saved offline-first: land on the stored
+                // post-run review (#46) instead of dismissing.
+                RunReviewView(workoutID: session.workoutID, onDone: { dismiss() })
+            } else {
             GeometryReader { proxy in
                 ScrollView {
                     VStack(spacing: 14) {
@@ -102,6 +108,7 @@ struct ActiveRunView: View {
                     }
                 }
             }
+            }
         }
         .background(Color.canvas)
         .feedbackScreen("Active run")
@@ -128,7 +135,9 @@ struct ActiveRunView: View {
             if session.engineFinished { session.finish() }
         }
         .onChange(of: session.phase) { _, phase in
-            if phase == .saved || phase == .discarded { dismiss() }
+            // .saved stays up on the post-run review (#46); its
+            // Done button dismisses. Discard dismisses at once.
+            if phase == .discarded { dismiss() }
         }
         .onChange(of: voiceCuesEnabled) { _, enabled in
             if !enabled { session.stopSpeech() }

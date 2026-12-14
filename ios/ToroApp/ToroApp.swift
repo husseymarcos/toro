@@ -1,3 +1,4 @@
+import Foundation
 import SwiftData
 import SwiftUI
 import ToroKit
@@ -46,6 +47,14 @@ struct ToroApp: App {
         if ProcessInfo.processInfo.arguments.contains("--seed-demo-run") {
             seedDemoRunIfNeeded(container: container)
         }
+
+        // UI-test seeding (#46 screenshots): `--seed-review-run`
+        // puts one completed interval run with telemetry, step
+        // actuals, and a shoe in the store so the post-run review
+        // renders from local rows. Never set in normal launches.
+        if ProcessInfo.processInfo.arguments.contains("--seed-review-run") {
+            seedReviewRunIfNeeded(container: container)
+        }
     }
 
     private func seedDemoRunIfNeeded(container: ModelContainer) {
@@ -84,6 +93,109 @@ struct ToroApp: App {
         for step in workout.enduranceSteps ?? [] {
             context.insert(step)
         }
+        try? context.save()
+    }
+
+    private func seedReviewRunIfNeeded(container: ModelContainer) {
+        guard let workoutID = UUID(uuidString: "00000000-0000-4000-8000-000000000046"),
+              let shoeID = UUID(uuidString: "00000000-0000-4000-8000-000000000047"),
+              let telemetryID = UUID(uuidString: "00000000-0000-4000-8000-000000000048")
+        else { return }
+        let context = ModelContext(container)
+        // Refresh on every seeded launch so simulator screenshot
+        // runs always show the current scripted route, even when
+        // the store already holds an older seed.
+        if let existing = try? context.fetch(FetchDescriptor<Workout>(
+            predicate: #Predicate { $0.id == workoutID }
+        )).first {
+            if let telemetry = try? context.fetch(FetchDescriptor<EnduranceTelemetry>(
+                predicate: #Predicate { $0.workoutId == workoutID }
+            )).first {
+                context.delete(telemetry)
+            }
+            context.delete(existing)
+            try? context.save()
+        }
+
+        let now = Date()
+        // Scripted samples every 5 s at the RunSimulation paces,
+        // drifting gently east across Central Park (a near-zero
+        // longitude rate, so legs stay at the scripted pace) with
+        // rising altitude.
+        let segments: [(seconds: TimeInterval, pace: Double)] = [
+            (60, 310), (100, 250), (30, 350), (100, 250), (60, 340),
+        ]
+        let metersPerDegree = RunMetrics.earthRadiusMeters * .pi / 180
+        var samples: [RunSample] = []
+        var elapsed: TimeInterval = 0
+        var latitude = 40.7829
+        func seedSample() {
+            samples.append(RunSample(
+                timestamp: now.addingTimeInterval(elapsed - 350),
+                latitude: latitude,
+                longitude: -73.9654 + elapsed * 0.000001,
+                altitudeMeters: elapsed * 0.05,
+                horizontalAccuracyMeters: 5))
+        }
+        seedSample()
+        for segment in segments {
+            var done: TimeInterval = 0
+            while done < segment.seconds {
+                latitude += (1000 / segment.pace) * 5 / metersPerDegree
+                elapsed += 5
+                done += 5
+                seedSample()
+            }
+        }
+        let recorded = RecordedRun(
+            samples: samples, startedAt: samples[0].timestamp,
+            endedAt: samples[samples.count - 1].timestamp)
+
+        let drafts: [(StepType, TargetType, Double, Int?, Int?)] = [
+            (.warmup, .time, 60, 290, 330),
+            (.interval, .distance, 400, 240, 260),
+            (.recovery, .time, 30, 330, 370),
+            (.interval, .distance, 400, 240, 260),
+            (.cooldown, .time, 60, 320, 360),
+        ]
+        let steps = drafts.enumerated().map { index, draft in
+            EnduranceStepDTO(
+                id: UUID(uuidString: String(
+                    format: "00000000-0000-4000-8000-00000000005%d", index))!,
+                workoutId: workoutID, stepIndex: index,
+                stepType: draft.0, targetType: draft.1, targetValue: draft.2,
+                paceMinSecKm: draft.3, paceMaxSecKm: draft.4,
+                createdAt: now, updatedAt: now, clientUpdatedAt: now
+            )
+        }
+        let planned = WorkoutDTO(
+            id: workoutID, discipline: .run, title: "Simulated intervals",
+            scheduledDate: CalendarDay(date: now), status: .planned,
+            enduranceSteps: steps,
+            createdAt: now, updatedAt: now, clientUpdatedAt: now)
+        let (workoutDTO, telemetryDTO) = RunCompletion.make(
+            prior: planned, workoutID: workoutID, recorded: recorded,
+            rpe: 8, shoeId: shoeID, telemetryID: telemetryID, now: now)
+
+        let existingShoe = try? context.fetch(FetchDescriptor<Shoe>(
+            predicate: #Predicate { $0.id == shoeID }
+        )).first
+        if existingShoe == nil {
+            context.insert(Shoe(dto: ShoeDTO(
+                id: shoeID, name: "Demo Runner", startKm: 120, totalKm: 0,
+                createdAt: now, updatedAt: now, clientUpdatedAt: now)))
+        }
+        let workout = Workout(dto: workoutDTO)
+        context.insert(workout)
+        for step in workout.enduranceSteps ?? [] {
+            context.insert(step)
+        }
+        let telemetry = EnduranceTelemetry(dto: telemetryDTO)
+        telemetry.workout = workout
+        workout.telemetry = telemetry
+        telemetry.stepActuals = RunReview.stepActuals(
+            steps: steps.map { EnduranceStep(dto: $0) }, recorded: recorded)
+        context.insert(telemetry)
         try? context.save()
     }
 

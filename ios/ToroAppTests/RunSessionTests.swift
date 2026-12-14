@@ -257,4 +257,48 @@ final class RunSessionTests: XCTestCase {
         XCTAssertEqual(pair.workout.status, .completed)
         XCTAssertEqual(sync.pendingCount, 2)
     }
+
+    /// #46: saving stores the per-step actuals on the local
+    /// telemetry row (read back from a fresh context below), while
+    /// the synced DTO pair stays unchanged — the review screen
+    /// renders target-vs-actual offline from these local rows.
+    func testSavePersistsStepActualsLocally() async throws {
+        let container = try ToroSchema.makeContainer(inMemory: true)
+        let context = ModelContext(container)
+        let workoutID = UUID()
+        let planned = plannedWorkout(id: workoutID)
+        let stored = Workout(dto: planned)
+        context.insert(stored)
+        for step in stored.enduranceSteps ?? [] { context.insert(step) }
+        try context.save()
+
+        let backend = FakeRunActivityBackend()
+        let (session, recorder, _) = makeSession(workout: planned, backend: backend)
+        session.prepare()
+        recorder.beginRecording()
+        for index in 0...17 {
+            recorder.ingest(fix(
+                at: TimeInterval(index * 10), latitude: Double(index) * 0.001))
+        }
+        let finished = await waitUntil { session.engineFinished }
+        XCTAssertTrue(finished)
+        _ = session.finish()
+
+        let sync = SyncEngine(container: container, apiProvider: { nil })
+        _ = try session.save(rpe: 7, shoeId: nil, context: context, sync: sync)
+
+        // Read back through a fresh context: what the review
+        // screen sees is exactly what landed in the store.
+        let fresh = ModelContext(container)
+        let telemetry = try XCTUnwrap(try fresh.fetch(FetchDescriptor<EnduranceTelemetry>(
+            predicate: #Predicate { $0.workoutId == workoutID })).first)
+        let actuals = try XCTUnwrap(telemetry.stepActuals)
+        XCTAssertEqual(actuals.count, 3, "one actual per planned step")
+        XCTAssertEqual(actuals.map(\.stepIndex), [0, 1, 2])
+        XCTAssertTrue(actuals.allSatisfy { $0.completed })
+        XCTAssertTrue(actuals.allSatisfy { $0.avgPaceSecPerKm != nil })
+        // The outbox payload is the DTO pair only: actuals never
+        // leave the device, so pending writes stay at two.
+        XCTAssertEqual(sync.pendingCount, 2)
+    }
 }

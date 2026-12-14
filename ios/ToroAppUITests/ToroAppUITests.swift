@@ -498,8 +498,10 @@ final class ToroAppUITests: XCTestCase {
         let screen = app.descendants(matching: .any)["active-run-screen"]
         XCTAssertTrue(screen.waitForExistence(timeout: 10))
 
+        // Cold CI simulators can take well over 10 s to start
+        // recording the simulated feed; poll like the save wait.
         let remaining = app.staticTexts["active-run-remaining"]
-        XCTAssertTrue(remaining.waitForExistence(timeout: 10))
+        XCTAssertTrue(remaining.waitForExistence(timeout: 30))
         XCTAssertTrue(
             app.staticTexts["active-run-step"].waitForExistence(timeout: 10))
         settle()
@@ -513,11 +515,67 @@ final class ToroAppUITests: XCTestCase {
         capture(app, named: "run-finish-ask")
 
         save.tap()
+        // Saving lands on the stored post-run review (#46), not a
+        // dismissal back to the tabs.
+        let review = app.descendants(matching: .any)["run-review-screen"]
+        XCTAssertTrue(
+            review.waitForExistence(timeout: 10),
+            "saving should open the post-run review")
+        settle()
+        capture(app, named: "run-review-after-save")
+
+        app.buttons["run-review-done"].tap()
         let dismissed = expectation(
             for: NSPredicate(format: "exists == false"),
-            evaluatedWith: remaining
+            evaluatedWith: review
         )
         wait(for: [dismissed], timeout: 10)
+    }
+
+    /// #46: with the completed demo run seeded, Progress lists it
+    /// and its review shows the route map, splits, and the
+    /// target-vs-actual step table — all from local rows.
+    func testRunReviewFromSeededRun() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--seed-review-run"]
+        app.launch()
+
+        let progress = app.tabBars.buttons["Progress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 10))
+        progress.tap()
+
+        // Scoped by id: the same seeded title also sits in the
+        // Today tab's completed card, alive in the tab hierarchy.
+        let runRow = app.descendants(matching: .any)[
+            "recent-run-00000000-0000-4000-8000-000000000046"]
+        XCTAssertTrue(runRow.waitForExistence(timeout: 10))
+        settle()
+        capture(app, named: "progress-recent-runs")
+        runRow.tap()
+
+        let review = app.descendants(matching: .any)["run-review-screen"]
+        XCTAssertTrue(review.waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            app.descendants(matching: .any)["run-review-map"].waitForExistence(timeout: 10),
+            "route map should render from the stored polyline")
+        settle(seconds: 2)
+        capture(app, named: "run-review")
+
+        // Step rows enter the accessibility tree only once
+        // scrolled into view (and leave it above the viewport),
+        // so poll after each swipe and stop at the first sight.
+        // Asserted by label: the interval row must show its
+        // target range beside the actual pace from the fixture.
+        let intervalRow = app.staticTexts["2. Interval · 400 m"]
+        var foundStepRow = false
+        for _ in 0..<4 where !foundStepRow {
+            app.swipeUp()
+            settle()
+            foundStepRow = intervalRow.waitForExistence(timeout: 2)
+        }
+        XCTAssertTrue(foundStepRow, "step table should show target vs actual rows")
+        XCTAssertTrue(app.staticTexts["Actual 4:10/km"].exists)
+        capture(app, named: "run-review-steps")
     }
 
     /// Screenshots taken mid-push/sheet animation show a half-
