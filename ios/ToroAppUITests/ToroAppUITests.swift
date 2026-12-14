@@ -124,6 +124,338 @@ final class ToroAppUITests: XCTestCase {
     // `presentFeedback()` path this test proves; shake delivery
     // itself is the first-responder `motionEnded` in
     // ShakeDetector.swift.
+    ///
+    /// Drives the active workout logger (#33) end to end: start an
+    /// empty workout from Today (or resume the one a previous run
+    /// left active), add a custom exercise, log the first set by
+    /// typing weight and reps and tapping done, then finish. Each
+    /// stage attaches a keepAlways screenshot as PR evidence.
+    func testWorkoutLoggerFlowCapturesScreenshots() {
+        let app = XCUIApplication()
+        app.launch()
+
+        let resume = app.buttons["resume-workout-button"]
+        let startEmpty = app.buttons["start-empty-workout-button"]
+        if resume.waitForExistence(timeout: 8), resume.isHittable || scrollsToHittable(app, resume) {
+            resume.tap()
+        } else {
+            XCTAssertTrue(startEmpty.waitForExistence(timeout: 10))
+            XCTAssertTrue(scrollsToHittable(app, startEmpty))
+            startEmpty.tap()
+        }
+
+        let addExercise = app.buttons["add-exercise-button"]
+        XCTAssertTrue(addExercise.waitForExistence(timeout: 10))
+        capture(app, named: "workout-empty")
+
+        addExercise.tap()
+        let nameField = app.textFields["custom-exercise-name"]
+        let pickerReady = waitForPickerField(
+            app, nameField: nameField, addExercise: addExercise)
+        XCTAssertTrue(
+            pickerReady, "Picker should present with the custom-exercise field")
+        if !pickerReady {
+            XCTFail("""
+                Picker missing: nameExists=\(nameField.exists) \
+                addExists=\(addExercise.exists) addHittable=\(addExercise.isHittable)
+                \(app.debugDescription)
+                """)
+        }
+        XCTAssertTrue(scrollsToHittable(app, nameField))
+        if !typesIntoField(app, nameField, "Bench Press") {
+            XCTFail("""
+                Exercise name field rejected typing: value=\(String(describing: nameField.value))
+                \(app.debugDescription)
+                """)
+        }
+        tapKeyboardDone(app)
+        let create = app.buttons["create-custom-exercise-button"]
+        XCTAssertTrue(waitUntilExists(app, create))
+        // No scroll-to-visible assert for the button: XCUI tap
+        // auto-scrolls non-hittable elements, and the picker-gone
+        // wait below catches a genuinely missed tap.
+        create.tap()
+
+        // Wait for the picker pop to fully finish before touching
+        // the logger. During the transition the logger's frames
+        // are offset and its elements flap in and out of snapshots
+        // on slow CI; interacting then taps stale coordinates
+        // (and has popped the navigation twice, back to Today).
+        XCTAssertTrue(
+            app.textFields["custom-exercise-name"]
+                .waitForNonExistence(timeout: 15),
+            "Picker must finish popping before logging sets")
+
+        let weightField = app.textFields["set-weight-field"].firstMatch
+        XCTAssertTrue(weightField.waitForExistence(timeout: 10))
+        capture(app, named: "workout-sets")
+
+        XCTAssertTrue(scrollsToHittable(app, weightField))
+        if !typesIntoField(app, weightField, "60") {
+            XCTFail("""
+                Weight field rejected typing: value=\(String(describing: weightField.value)) \
+                exists=\(weightField.exists) hittable=\(weightField.isHittable)
+                \(app.debugDescription)
+                """)
+        }
+        // Move focus weight -> reps with Tab (both fields share
+        // the row's @FocusState; the keyboard stays up). Tapping
+        // reps directly fails per-environment: covered by the
+        // keyboard on the tall simulator, unfocused after a Done
+        // dismissal on CI. If Tab does not land, fall back to
+        // dismissing via Done and tapping reps.
+        let repsField = app.textFields["set-reps-field"].firstMatch
+        XCTAssertTrue(repsField.waitForExistence(timeout: 5))
+        app.typeText("\t")
+        Thread.sleep(forTimeInterval: 0.5)
+        app.typeText("8")
+        var repsTyped = ((repsField.value as? String) ?? "").hasSuffix("8")
+        if !repsTyped {
+            tapKeyboardDone(app)
+            repsTyped = typesIntoField(app, repsField, "8")
+        }
+        if !repsTyped {
+            XCTFail("""
+                Reps field rejected typing: value=\(String(describing: repsField.value)) \
+                exists=\(repsField.exists) hittable=\(repsField.isHittable)
+                \(app.debugDescription)
+                """)
+        }
+        tapKeyboardDone(app)
+
+        let done = app.buttons["Mark set done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        if !scrollsToHittable(app, done) {
+            XCTFail("""
+                Done button never became visible: frame=\(done.frame) \
+                window=\(windowFrame(app)) hittable=\(done.isHittable)
+                \(app.debugDescription)
+                """)
+        }
+        done.tap()
+        XCTAssertTrue(
+            app.buttons["Undo set done"].firstMatch
+                .waitForExistence(timeout: 10),
+            "Tapping done must mark the set complete")
+        capture(app, named: "workout-logged")
+
+        let finish = app.buttons["Finish workout"]
+        XCTAssertTrue(finish.waitForExistence(timeout: 10))
+        finish.tap()
+        XCTAssertTrue(
+            app.buttons["start-empty-workout-button"]
+                .waitForExistence(timeout: 10),
+            "Finishing must return to Today with no active workout")
+    }
+
+    /// Waits for the picker's name field, helping it along
+    /// the way a user would: if the sheet did not present (the
+    /// Add button is still hittable underneath), tap Add again;
+    /// otherwise swipe up so below-the-fold content renders.
+    private func waitForPickerField(
+        _ app: XCUIApplication, nameField: XCUIElement,
+        addExercise: XCUIElement
+    ) -> Bool {
+        for _ in 0..<8 {
+            if nameField.waitForExistence(timeout: 2) { return true }
+            if addExercise.exists && addExercise.isHittable {
+                addExercise.tap()
+            } else {
+                app.swipeUp()
+            }
+        }
+        return nameField.exists
+    }
+
+    /// Waits for an element to exist, swiping up between polls so
+    /// scroll-view content below the fold gets rendered.
+    private func waitUntilExists(
+        _ app: XCUIApplication, _ element: XCUIElement
+    ) -> Bool {
+        for _ in 0..<6 {
+            if element.waitForExistence(timeout: 2) { return true }
+            app.swipeUp()
+        }
+        return element.exists
+    }
+
+    /// Swipes until the element's center is inside the window.
+    /// isHittable alone is not enough: an element with a 1pt
+    /// sliver inside the window counts as hittable, but a tap
+    /// synthesized at its center lands outside the window and
+    /// focuses nothing (the picker's name field sits exactly
+    /// there on a short window). Center-inside is the right
+    /// bar: it also accepts elements flush with the window
+    /// edge, which full containment would never reach.
+    /// Direction follows the element: below the fold swipes
+    /// up, above it swipes down.
+    private func scrollsToHittable(
+        _ app: XCUIApplication, _ element: XCUIElement
+    ) -> Bool {
+        let window = windowFrame(app)
+        func centerVisible() -> Bool {
+            guard element.exists else { return false }
+            let frame = element.frame
+            guard !frame.isNull, frame != .zero else { return false }
+            // Element frames are window-local (origin at the
+            // window's top-left); compare against the height.
+            return frame.midY >= 0 && frame.midY <= window.height
+        }
+        // Swipes (not coordinate drags): a drag starting on a
+        // full-width row button never scrolls, while a swipe
+        // flings the scroll view regardless of the start point.
+        // Poll between swipes at settled offsets (top/bottom);
+        // every target here sits near a content extreme, so a
+        // settled position always lands it inside the window.
+        for _ in 0..<12 {
+            if centerVisible() { return true }
+            // Re-check existence immediately before reading the
+            // frame: reading it on a vanished element records a
+            // snapshot failure instead of returning a null rect.
+            guard element.exists else {
+                app.swipeUp()
+                Thread.sleep(forTimeInterval: 0.4)
+                continue
+            }
+            let frame = element.frame
+            if frame.isNull || frame == .zero || frame.midY > window.height / 2 {
+                app.swipeUp()
+            } else {
+                app.swipeDown()
+            }
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+        return centerVisible()
+    }
+
+    /// Scrolls until the element is hittable with its center
+    /// inside the window. Hittable is the criterion that matters
+    /// for a synthesized tap: a field covered by the keyboard
+    /// (previous field still focused) reports hittable=false
+    /// even though its AX frame is inside the window, and a tap
+    /// there hits keyboard keys. Swiping toward the element
+    /// scrolls it clear of the keyboard; swiping down with the
+    /// keyboard up dismisses it interactively instead — either
+    /// way the field becomes tappable.
+    private func scrollsUntilHittable(
+        _ app: XCUIApplication, _ element: XCUIElement
+    ) -> Bool {
+        let window = windowFrame(app)
+        for _ in 0..<12 {
+            guard element.exists else {
+                app.swipeUp()
+                Thread.sleep(forTimeInterval: 0.4)
+                continue
+            }
+            let frame = element.frame
+            let centerInside = !frame.isNull && frame != .zero
+                && frame.midY >= 0 && frame.midY <= window.height
+            if centerInside, element.isHittable { return true }
+            if frame.isNull || frame == .zero
+                || frame.midY > window.height / 2 {
+                app.swipeUp()
+            } else {
+                app.swipeDown()
+            }
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+        return false
+    }
+
+    /// Focuses a field, types, and verifies the text landed.
+    /// A bare synthesized tap does not always focus this
+    /// scroll-view field on the CI simulator (iOS 26), and
+    /// element.typeText does not focus either (it fails with
+    /// 'no keyboard focus' and records a hard error). So scroll
+    /// until hittable, tap (then press on retry), poll for the
+    /// keyboard by property access (which records no failures),
+    /// type through the app, and verify the value landed.
+    private func typesIntoField(
+        _ app: XCUIApplication, _ element: XCUIElement, _ text: String
+    ) -> Bool {
+        for attempt in 0..<3 {
+            guard scrollsUntilHittable(app, element) else { continue }
+            if attempt == 1 {
+                element.press(forDuration: 0.5)
+            } else {
+                element.tap()
+            }
+            let focusDeadline = Date().addingTimeInterval(4)
+            var focused = false
+            while Date() < focusDeadline {
+                if app.keyboards.firstMatch.exists {
+                    focused = true
+                    break
+                }
+                Thread.sleep(forTimeInterval: 0.2)
+            }
+            // No element.typeText fallback: it does not focus
+            // either, and its synth failure records a hard error.
+            guard focused else { continue }
+            app.typeText(text)
+            // Tolerant check: synthesized keystrokes occasionally
+            // land twice ('6060'); the flow only needs the typed
+            // value present in this field, not exact equality.
+            // A mismatch usually means the keystrokes landed in
+            // the previously focused field (the keyboard was
+            // already up, so its presence proved nothing about
+            // this field); retry the whole attempt instead of
+            // giving up.
+            let deadline = Date().addingTimeInterval(5)
+            var landed = false
+            while Date() < deadline {
+                if ((element.value as? String) ?? "").hasSuffix(text) {
+                    landed = true
+                    break
+                }
+                Thread.sleep(forTimeInterval: 0.3)
+            }
+            if landed { return true }
+        }
+        return false
+    }
+
+    /// The main window's frame in screen coordinates (element
+    /// frames use the same space). app.frame is not usable here:
+    /// its origin sits at zero while element frames are offset
+    /// by the status-bar area, skewing every comparison.
+    private func windowFrame(_ app: XCUIApplication) -> CGRect {
+        let window = app.windows.firstMatch
+        return window.exists ? window.frame : app.frame
+    }
+
+    /// Taps the keyboard accessory Done button. Every row
+    /// contributes a Done item; only the focused row's is
+    /// hittable. Resolving a hidden zero-frame item records a
+    /// hittability failure, and those items are present while
+    /// the accessory bar is still animating in — so first wait
+    /// for the keyboard frame to settle (polling the keyboard
+    /// element itself is always safe), then scan and tap the
+    /// first hittable candidate, by which point only the
+    /// visible item remains to resolve.
+    private func tapKeyboardDone(_ app: XCUIApplication) {
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.waitForExistence(timeout: 5) else { return }
+        let deadline = Date().addingTimeInterval(8)
+        var lastFrame = CGRect.null
+        var stablePolls = 0
+        while Date() < deadline, stablePolls < 2 {
+            let frame = keyboard.frame
+            if !frame.isNull, frame != .zero, frame == lastFrame {
+                stablePolls += 1
+            } else {
+                stablePolls = 0
+                lastFrame = frame
+            }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        let dones = app.toolbars.buttons.matching(identifier: "Done")
+        for candidate in dones.allElementsBoundByIndex
+        where candidate.isHittable {
+            candidate.tap()
+            return
+        }
+    }
 
     /// #44: with the demo run seeded, walk Plan → run detail →
     /// builder and attach one keepAlways screenshot per screen.
@@ -168,7 +500,8 @@ final class ToroAppUITests: XCTestCase {
 
         let remaining = app.staticTexts["active-run-remaining"]
         XCTAssertTrue(remaining.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["active-run-step"].exists)
+        XCTAssertTrue(
+            app.staticTexts["active-run-step"].waitForExistence(timeout: 10))
         settle()
         capture(app, named: "active-run")
 
