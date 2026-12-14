@@ -21,20 +21,47 @@ enum ScreenshotCapture {
     /// Windows are tried largest-first, skipping empty ones: a
     /// zero-bounds auxiliary window (e.g. a keyboard-accessory
     /// host) can be the key window on newer OSes, and capturing
-    /// it yields a zero-size image whose JPEG is always nil —
-    /// which silently dropped the screenshot offer in CI for
-    /// the readiness card's keyboard toolbar (#30). Each window
-    /// gets `drawHierarchy` (with and without forced screen
-    /// updates) and a `layer.render` fallback; blank results
-    /// (drawHierarchy declined) are skipped.
+    /// it yields a zero-size image whose JPEG is always nil.
+    /// Per window, capture tries `snapshotView` (composited by
+    /// the window server, the reliable path for SwiftUI trees
+    /// on newer OSes where `drawHierarchy` can come back blank),
+    /// then `drawHierarchy`, then a `layer.render` fallback;
+    /// blank results are skipped.
     static func captureJPEGData() -> Data? {
-        for window in candidateWindows() {
+        let windows = candidateWindows()
+        #if DEBUG
+        print("[ScreenshotCapture] candidates:", windows.map {
+            "\($0.bounds) key=\($0.isKeyWindow) hidden=\($0.isHidden) level=\($0.windowLevel.rawValue)"
+        })
+        #endif
+        for window in windows {
+            if let snapshot = window.snapshotView(afterScreenUpdates: true) {
+                let renderer = UIGraphicsImageRenderer(bounds: snapshot.bounds)
+                let image = renderer.image { _ in
+                    snapshot.drawHierarchy(
+                        in: snapshot.bounds, afterScreenUpdates: false)
+                }
+                if !isBlank(image), let data = jpegData(fitting: image) {
+                    #if DEBUG
+                    print("[ScreenshotCapture] snapshotView ok", image.size)
+                    #endif
+                    return data
+                }
+                #if DEBUG
+                print("[ScreenshotCapture] snapshotView blank/nil", image.size)
+                #endif
+            }
             for afterScreenUpdates in [true, false] {
                 let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
                 let image = renderer.image { _ in
                     window.drawHierarchy(
                         in: window.bounds, afterScreenUpdates: afterScreenUpdates)
                 }
+                #if DEBUG
+                print("[ScreenshotCapture] drawHierarchy(after=\(afterScreenUpdates))",
+                      image.size, "blank=\(isBlank(image))",
+                      "jpeg=\(String(describing: jpegData(fitting: image)?.count))")
+                #endif
                 if !isBlank(image), let data = jpegData(fitting: image) {
                     return data
                 }
@@ -43,10 +70,18 @@ enum ScreenshotCapture {
             let image = renderer.image { context in
                 window.layer.render(in: context.cgContext)
             }
+            #if DEBUG
+            print("[ScreenshotCapture] layer.render", image.size,
+                  "blank=\(isBlank(image))",
+                  "jpeg=\(String(describing: jpegData(fitting: image)?.count))")
+            #endif
             if !isBlank(image), let data = jpegData(fitting: image) {
                 return data
             }
         }
+        #if DEBUG
+        print("[ScreenshotCapture] giving up -> nil")
+        #endif
         return nil
     }
 
@@ -63,18 +98,22 @@ enum ScreenshotCapture {
             }
     }
 
-    /// Whether the image is fully transparent (drawHierarchy
-    /// declined to render), sampled down to a single pixel.
+    /// Whether the image is fully transparent (the capture
+    /// method declined to render), sampled into an explicit
+    /// 1x1 RGBA bitmap so the byte layout is known.
     private static func isBlank(_ image: UIImage) -> Bool {
-        guard image.size.width > 0, image.size.height > 0 else { return true }
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1))
-        let pixel = renderer.image { _ in
-            image.draw(in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        }
-        guard let data = pixel.cgImage?.dataProvider?.data,
-              let bytes = CFDataGetBytePtr(data), CFDataGetLength(data) >= 4
+        guard image.size.width > 0, image.size.height > 0,
+              let cgImage = image.cgImage
+        else { return true }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(
+            data: &pixel, width: 1, height: 1, bitsPerComponent: 8,
+            bytesPerRow: 4, space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return false }
-        return bytes[3] == 0
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return pixel[3] == 0
     }
 
     private static func jpegData(fitting image: UIImage) -> Data? {
