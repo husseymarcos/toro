@@ -138,7 +138,7 @@ jobs:
           - shard: logger
             tests: testWorkoutLoggerFlowCapturesScreenshots
           - shard: runs
-            tests: testRunViewerAndBuilderScreenshots testSimulatedGPXRunCompletesEndToEnd
+            tests: testRunViewerAndBuilderScreenshots testSimulatedGPXRunCompletesEndToEnd testRunReviewFromSeededRun
           - shard: tabs
             tests: testCapturesEachTab testFeedbackSheetCapturesScreenshotAndSubmits
     steps:
