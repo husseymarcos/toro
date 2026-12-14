@@ -29,9 +29,9 @@ enum RunStepFormatting {
         case let (fastest?, slowest?):
             return "\(RunActivityFormatting.durationText(seconds: Double(fastest)))–\(RunActivityFormatting.durationText(seconds: Double(slowest)))/km"
         case let (fastest?, nil):
-            return "≤ \(RunActivityFormatting.durationText(seconds: Double(fastest)))/km"
+            return "≥ \(RunActivityFormatting.durationText(seconds: Double(fastest)))/km"
         case let (nil, slowest?):
-            return "≥ \(RunActivityFormatting.durationText(seconds: Double(slowest)))/km"
+            return "≤ \(RunActivityFormatting.durationText(seconds: Double(slowest)))/km"
         case (nil, nil):
             return nil
         }
@@ -122,7 +122,11 @@ struct RunWorkoutDetailView: View {
 
     var body: some View {
         Group {
-            if let workout {
+            if let workout, workout.status == .completed {
+                // A finished run's detail is its post-run review
+                // (#46), rendered from the same local rows.
+                RunReviewView(workoutID: workoutID)
+            } else if let workout {
                 content(for: workout)
             } else {
                 ToroEmptyState(

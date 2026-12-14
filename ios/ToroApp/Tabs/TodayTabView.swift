@@ -58,6 +58,24 @@ struct TodayTabView: View {
                 && $0.endedAt.map { interval.contains($0) } == true
         }
     }
+
+    /// Runs finished today (#46): they leave the planned list the
+    /// moment they save, so they get their own card the same day —
+    /// tapping one opens the post-run review via the detail route.
+    private var completedTodayRuns: [WorkoutDTO] {
+        let today = CalendarDay(date: Date())
+        return workouts
+            .filter {
+                $0.discipline == .run && $0.status == .completed
+                    && $0.deletedAt == nil
+                    // The day it actually happened wins: a run
+                    // completed early must not reappear on its
+                    // originally scheduled date.
+                    && (($0.endedAt.map { CalendarDay(date: $0) } ?? $0.scheduledDay) == today)
+            }
+            .map(\.dto)
+    }
+
     private var todaysRuns: [WorkoutDTO] {
         let today = CalendarDay(date: Date())
         return workouts
@@ -115,6 +133,22 @@ struct TodayTabView: View {
 
                     if !todaysRuns.isEmpty {
                         todaysRunsSection
+                    }
+
+                    if !completedTodayRuns.isEmpty {
+                        ToroCard {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Completed today")
+                                    .font(.toroHeading())
+                                    .foregroundStyle(Color.fg)
+                                ForEach(completedTodayRuns, id: \.id) { run in
+                                    NavigationLink(value: run.id) {
+                                        PlannedRunRow(workout: run)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
                     }
 
                     ToroCard {

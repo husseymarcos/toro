@@ -371,6 +371,11 @@ public final class EnduranceTelemetry {
     public var avgHr: Double?
     /// JSON-encoded `[SplitDTO]` breakdown.
     public var splitsData: Data?
+    /// JSON-encoded `[StepActual]` per-step actuals (#46).
+    /// Local-only on purpose: the synced DTO has no such field,
+    /// and `init(dto:)`/`apply(dto:)` never touch it, so a sync
+    /// pull cannot erase the actuals saved with the run.
+    public var stepActualsData: Data?
     public var routePolyline: String?
     public var createdAt: Date
     public var updatedAt: Date
@@ -385,7 +390,8 @@ public final class EnduranceTelemetry {
         avgHr: Double? = nil, splitsData: Data? = nil,
         routePolyline: String? = nil,
         createdAt: Date? = nil, updatedAt: Date? = nil, deletedAt: Date? = nil,
-        clientUpdatedAt: Date
+        clientUpdatedAt: Date,
+        stepActualsData: Data? = nil
     ) {
         self.id = id
         self.workoutId = workoutId
@@ -394,6 +400,7 @@ public final class EnduranceTelemetry {
         self.elevationGainM = elevationGainM
         self.avgHr = avgHr
         self.splitsData = splitsData
+        self.stepActualsData = stepActualsData
         self.routePolyline = routePolyline
         self.createdAt = createdAt ?? clientUpdatedAt
         self.updatedAt = updatedAt ?? clientUpdatedAt
@@ -409,6 +416,21 @@ public final class EnduranceTelemetry {
         }
         set {
             splitsData = newValue.flatMap {
+                try? ToroJSONCoding.makeEncoder().encode($0)
+            }
+        }
+    }
+
+    /// Per-step actuals saved locally at finish time (#46); nil
+    /// for telemetry synced in or saved before this existed.
+    public var stepActuals: [StepActual]? {
+        get {
+            guard let stepActualsData else { return nil }
+            return try? ToroJSONCoding.makeDecoder()
+                .decode([StepActual].self, from: stepActualsData)
+        }
+        set {
+            stepActualsData = newValue.flatMap {
                 try? ToroJSONCoding.makeEncoder().encode($0)
             }
         }

@@ -69,7 +69,9 @@ final class RunSession<B: RunActivityBackend>: ObservableObject {
     private let speaker: VoiceCoachSpeaker
     private let liveSession: RunLiveActivitySession<B>
     private let voiceSettings: () -> VoiceCoachSettings
-    private let workoutID: UUID
+    /// The saved workout's id, so the active-run screen can open
+    /// its stored post-run review (#46) after saving.
+    let workoutID: UUID
     private var isSimulated = false
     /// Start was tapped while authorization was undetermined; the
     /// recorder begins only when the prompt resolves to granted.
@@ -254,12 +256,19 @@ final class RunSession<B: RunActivityBackend>: ObservableObject {
         let storedWorkout = try staging.fetch(FetchDescriptor<Workout>(
             predicate: #Predicate { $0.id == workoutID }
         )).first
+        // Per-step actuals live only on the local telemetry row
+        // (#46): the synced DTO has no field for them, and the
+        // review screen reads them back offline from these rows.
+        let stepActuals = RunReview.stepActuals(
+            steps: steps, recorded: recordedRun)
         if let existingTelemetry {
             existingTelemetry.apply(dto: pair.telemetry)
+            existingTelemetry.stepActuals = stepActuals
         } else {
             let telemetry = EnduranceTelemetry(dto: pair.telemetry)
             telemetry.workout = storedWorkout
             storedWorkout?.telemetry = telemetry
+            telemetry.stepActuals = stepActuals
             staging.insert(telemetry)
         }
         try sync.enqueueAll(writes, in: staging)
