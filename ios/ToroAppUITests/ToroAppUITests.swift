@@ -171,7 +171,9 @@ final class ToroAppUITests: XCTestCase {
         tapKeyboardDone(app)
         let create = app.buttons["create-custom-exercise-button"]
         XCTAssertTrue(waitUntilExists(app, create))
-        XCTAssertTrue(scrollsToHittable(app, create))
+        // No scroll-to-visible assert for the button: XCUI tap
+        // auto-scrolls non-hittable elements, and the picker-gone
+        // wait below catches a genuinely missed tap.
         create.tap()
 
         // Wait for the picker pop to fully finish before touching
@@ -210,7 +212,13 @@ final class ToroAppUITests: XCTestCase {
 
         let done = app.buttons["Mark set done"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 10))
-        XCTAssertTrue(scrollsToHittable(app, done))
+        if !scrollsToHittable(app, done) {
+            XCTFail("""
+                Done button never became visible: frame=\(done.frame) \
+                window=\(windowFrame(app)) hittable=\(done.isHittable)
+                \(app.debugDescription)
+                """)
+        }
         done.tap()
         XCTAssertTrue(
             app.buttons["Undo set done"].firstMatch
@@ -276,26 +284,33 @@ final class ToroAppUITests: XCTestCase {
             guard element.exists else { return false }
             let frame = element.frame
             guard !frame.isNull, frame != .zero else { return false }
-            return frame.midY >= window.minY
-                && frame.midY <= window.maxY
+            // Element frames are window-local (origin at the
+            // window's top-left); compare against the height.
+            return frame.midY >= 0 && frame.midY <= window.height
         }
-        for _ in 0..<20 {
+        // Swipes (not coordinate drags): a drag starting on a
+        // full-width row button never scrolls, while a swipe
+        // flings the scroll view regardless of the start point.
+        // Poll between swipes at settled offsets (top/bottom);
+        // every target here sits near a content extreme, so a
+        // settled position always lands it inside the window.
+        for _ in 0..<12 {
             if centerVisible() { return true }
             // Re-check existence immediately before reading the
             // frame: reading it on a vanished element records a
             // snapshot failure instead of returning a null rect.
             guard element.exists else {
                 app.swipeUp()
-                Thread.sleep(forTimeInterval: 0.25)
+                Thread.sleep(forTimeInterval: 0.4)
                 continue
             }
             let frame = element.frame
-            if frame.isNull || frame == .zero || frame.midY > window.midY {
+            if frame.isNull || frame == .zero || frame.midY > window.height / 2 {
                 app.swipeUp()
             } else {
                 app.swipeDown()
             }
-            Thread.sleep(forTimeInterval: 0.25)
+            Thread.sleep(forTimeInterval: 0.4)
         }
         return centerVisible()
     }
@@ -318,8 +333,7 @@ final class ToroAppUITests: XCTestCase {
             if element.exists {
                 let frame = element.frame
                 let centerInside = !frame.isNull && frame != .zero
-                    && frame.midY >= window.minY
-                    && frame.midY <= window.maxY
+                    && frame.midY >= 0 && frame.midY <= window.height
                 if centerInside, element.isHittable, frame == lastFrame {
                     return true
                 }
