@@ -2,6 +2,11 @@ name: OpenAPI lint
 
 on:
   push:
+    branches: [main]
+    paths:
+      - "openapi.yaml"
+      - "redocly.yaml"
+      - ".github/workflows/openapi-lint.yml"
   pull_request:
     paths:
       - "openapi.yaml"

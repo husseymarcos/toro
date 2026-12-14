@@ -27,6 +27,16 @@ enum AppTab: CaseIterable {
     }
 }
 
+/// Payload for the feedback sheet (#53): the screenshot rides with
+/// the presentation, so the sheet is built from it on the first
+/// present. Reading a separate `@State` set in the same turn as
+/// `isPresented` flipped arrives stale (`nil`) — see
+/// docs/ios-testing.md.
+private struct FeedbackPresentation: Identifiable {
+    let id = UUID()
+    let screenshotData: Data?
+}
+
 /// Root tab shell: Today, Plan, Progress and Settings, ember-tinted over
 /// the Obsidian Ember canvas. Each tab currently shows an empty state.
 ///
@@ -42,8 +52,7 @@ struct ContentView: View {
     // Feedback quick capture (#53): persistent button below, plus an
     // optional shake (Settings toggle) — both open the same sheet.
     @AppStorage("feedback.shakeEnabled") private var shakeToFeedback = true
-    @State private var showingFeedback = false
-    @State private var feedbackScreenshotData: Data?
+    @State private var feedbackPresentation: FeedbackPresentation?
     // Simulator GPX run (#45): `--simulate-gpx-run` presents the
     // scripted interval run full-screen, like `--seed-demo-run`.
     @State private var showingSimulation = ProcessInfo.processInfo.arguments
@@ -76,10 +85,8 @@ struct ContentView: View {
                     .frame(width: 1, height: 1)
             }
         }
-        .sheet(isPresented: $showingFeedback, onDismiss: {
-            feedbackScreenshotData = nil
-        }) {
-            FeedbackSheetView(screenshotData: feedbackScreenshotData)
+        .sheet(item: $feedbackPresentation) { presentation in
+            FeedbackSheetView(screenshotData: presentation.screenshotData)
                 .presentationDetents([.large])
         }
         .onReceive(
@@ -132,9 +139,9 @@ struct ContentView: View {
     /// while the reporting screen is still behind the (not yet
     /// presented) sheet.
     private func presentFeedback() {
-        guard !showingFeedback else { return }
-        feedbackScreenshotData = ScreenshotCapture.captureJPEGData()
-        showingFeedback = true
+        guard feedbackPresentation == nil else { return }
+        feedbackPresentation = FeedbackPresentation(
+            screenshotData: ScreenshotCapture.captureJPEGData())
     }
 }
 

@@ -23,3 +23,9 @@ Before writing backend code, read the vendored reference summaries in
 testing, Inertia, configuration, deployment), each citing its upstream URL.
 Follow those idioms (plain Go structs, `net/http`, explicit wiring in
 `bootstrap/app.go`) instead of guessing PHP Laravel or generic Go APIs.
+
+## iOS conventions
+
+Before changing iOS tests or CI, read [docs/ios-testing.md](docs/ios-testing.md):
+which gates run on pull requests/`main` vs the nightly simulator shards,
+and the XCUITest synchronization rules (conditions over fixed sleeps).
