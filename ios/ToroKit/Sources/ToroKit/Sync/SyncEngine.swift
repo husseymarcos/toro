@@ -273,6 +273,17 @@ public final class SyncEngine {
         }
     }
 
+    /// Whether the outbox holds an entry for `resourceID` (a
+    /// pending upsert or soft delete not yet acknowledged). Lets
+    /// a row's UI show its own sync state instead of the global
+    /// queue size, which counts unrelated resources too.
+    public func hasPendingChange(for resourceID: UUID) -> Bool {
+        let context = ModelContext(container)
+        let descriptor = FetchDescriptor<OutboxEntry>(
+            predicate: #Predicate { $0.resourceId == resourceID })
+        return ((try? context.fetchCount(descriptor)) ?? 0) > 0
+    }
+
     /// Re-reads the outbox size (e.g. after rows were pushed by an
     /// older engine instance on the same store).
     public func refreshPendingCount() {
@@ -319,15 +330,36 @@ public final class SyncEngine {
         }
 
         status = .syncing
-        var firstError = await pushAll(api)
+        var pushError = await pushAll(api)
         let screenshotError = await uploadPendingFeedbackScreenshots(api)
-        if firstError == nil {
-            firstError = screenshotError
-        }
+        // Pull merges can queue follow-up writes (readiness
+        // duplicate reconciliation, issue #30). Remember the
+        // queue before pulling; only push again when the pull
+        // actually queued new or changed entries, so an
+        // unauthorized/config halt from the first push is never
+        // retried within the same sync.
+        let entriesBeforePull = outboxSignatures()
+        let failedBeforePull = failedEntryKeys()
         let pullError = await pullAll(api)
-        if firstError == nil {
-            firstError = pullError
+        var followUpError: String?
+        var followUpRan = false
+        if outboxSignatures() != entriesBeforePull {
+            followUpRan = true
+            followUpError = await pushAll(api)
         }
+        // A successful follow-up push after a pull that retired
+        // every entry dead-lettered before it (readiness
+        // duplicates, #30) means the first push's rejection
+        // belonged to a row reconciliation removed. Clear only
+        // that push error; screenshot/pull errors and unrelated
+        // dead letters (still queued, re-reported next sync)
+        // keep the sync in .error.
+        if followUpRan, followUpError == nil, pullError == nil,
+           failedBeforePull.isDisjoint(with: failedEntryKeys()) {
+            pushError = nil
+        }
+        let firstError = pushError ?? screenshotError ?? pullError
+            ?? followUpError
 
         refreshPendingCount()
         if let firstError {
@@ -338,6 +370,28 @@ public final class SyncEngine {
         } else {
             status = .offline
         }
+    }
+
+    /// "path|id" keys of dead-lettered outbox entries.
+    private func failedEntryKeys() -> Set<String> {
+        let context = ModelContext(container)
+        let entries = (try? context.fetch(FetchDescriptor<OutboxEntry>())) ?? []
+        return Set(entries.filter { $0.isFailed }
+            .map { "\($0.resourcePath)|\($0.resourceId.uuidString)" })
+    }
+
+    /// Snapshot of queued entries as "path|id" -> queued
+    /// `clientUpdatedAt`, for detecting writes a pull merge
+    /// queued during `performSync` (see there). Keyed by path
+    /// and id like the outbox itself: two resources may share a
+    /// UUID, and a dictionary keyed by UUID alone would trap.
+    private func outboxSignatures() -> [String: Date] {
+        let context = ModelContext(container)
+        let entries = (try? context.fetch(FetchDescriptor<OutboxEntry>())) ?? []
+        return Dictionary(
+            uniqueKeysWithValues: entries.map {
+                ("\($0.resourcePath)|\($0.resourceId.uuidString)", $0.clientUpdatedAt)
+            })
     }
 
     // MARK: - Push
