@@ -110,13 +110,20 @@ jobs:
           XCODEGEN_BIN="$(find "$RUNNER_TEMP/xcodegen" -name xcodegen -type f | head -1)"
           dirname "$XCODEGEN_BIN" >> "$GITHUB_PATH"
           "$XCODEGEN_BIN" --version
-      - uses: actions/cache@v4
+      - &xcode_version
+        name: Identify Xcode toolchain
+        id: xcode
+        run: |
+          version=$(xcodebuild -version)
+          echo "build=${version##* }" >> "$GITHUB_OUTPUT"
+      - &xcode_cache
+        name: Cache Xcode compilation results
+        uses: actions/cache@v4
         with:
-          path: DerivedData
-          key: dd-${{ runner.os }}-${{ hashFiles('ios/project.yml', 'ios/ToroKit/Package.swift', 'ios/ToroKit/Package.resolved') }}-${{ hashFiles('ios/ToroApp/**', 'ios/ToroKit/**', 'ios/ToroAppTests/**', 'ios/ToroAppUITests/**', 'ios/ToroWidgets/**', 'ios/project.yml') }}
+          path: ~/Library/Caches/toro-xcode-cas
+          key: cas-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('ios/**', 'design/generated/ToroTokens.swift') }}
           restore-keys: |
-            dd-${{ runner.os }}-${{ hashFiles('ios/project.yml', 'ios/ToroKit/Package.swift', 'ios/ToroKit/Package.resolved') }}-
-            dd-${{ runner.os }}-
+            cas-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-
       - name: Generate Xcode project
         run: xcodegen generate --spec ios/project.yml
       - name: Build for testing (compile only, no simulator boot)
@@ -126,6 +133,8 @@ jobs:
             -scheme Toro \
             -derivedDataPath DerivedData \
             -destination 'generic/platform=iOS Simulator' \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="$HOME/Library/Caches/toro-xcode-cas" \
             CODE_SIGNING_ALLOWED=NO \
             COMPILER_INDEX_STORE_ENABLE=NO
 
@@ -170,13 +179,8 @@ jobs:
           XCODEGEN_BIN="$(find "$RUNNER_TEMP/xcodegen" -name xcodegen -type f | head -1)"
           dirname "$XCODEGEN_BIN" >> "$GITHUB_PATH"
           "$XCODEGEN_BIN" --version
-      - uses: actions/cache@v4
-        with:
-          path: DerivedData
-          key: dd-${{ runner.os }}-${{ hashFiles('ios/project.yml', 'ios/ToroKit/Package.swift', 'ios/ToroKit/Package.resolved') }}-${{ hashFiles('ios/ToroApp/**', 'ios/ToroKit/**', 'ios/ToroAppTests/**', 'ios/ToroAppUITests/**', 'ios/ToroWidgets/**', 'ios/project.yml') }}
-          restore-keys: |
-            dd-${{ runner.os }}-${{ hashFiles('ios/project.yml', 'ios/ToroKit/Package.swift', 'ios/ToroKit/Package.resolved') }}-
-            dd-${{ runner.os }}-
+      - *xcode_version
+      - *xcode_cache
       - name: Generate Xcode project
         run: xcodegen generate --spec ios/project.yml
       - name: Pick an available iPhone simulator (iOS 18+)
@@ -216,6 +220,8 @@ jobs:
             -derivedDataPath DerivedData \
             -destination "id=${{ steps.simulator.outputs.id }}" \
             "${ARGS[@]}" \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="$HOME/Library/Caches/toro-xcode-cas" \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Enforce time budget

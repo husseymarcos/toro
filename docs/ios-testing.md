@@ -42,6 +42,8 @@ xcodebuild build-for-testing \
   -project ios/Toro.xcodeproj -scheme Toro \
   -derivedDataPath DerivedData \
   -destination 'generic/platform=iOS Simulator' \
+  COMPILATION_CACHE_ENABLE_CACHING=YES \
+  COMPILATION_CACHE_CAS_PATH="$HOME/Library/Caches/toro-xcode-cas" \
   CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
 
 # One UI test locally (pick an available iPhone on iOS 18+ first)
@@ -53,6 +55,39 @@ xcodebuild test \
   -only-testing:ToroAppUITests/ToroAppUITests/testFeedbackSheetCapturesScreenshotAndSubmits \
   CODE_SIGNING_ALLOWED=NO
 ```
+
+## Xcode compilation cache
+
+The PR build and simulator shards persist Xcode’s content-addressable
+store (CAS). Each runner starts with fresh DerivedData. The cache key
+includes the runner OS, architecture, Xcode build and source hash.
+After a source change, Actions restores the latest compatible archive
+and Xcode checks the inputs of each compilation before reusing it.
+ToroKit’s separate SwiftPM unit job still caches its own `.build`.
+
+To check reuse locally, run the compile-only command twice with a new
+`-derivedDataPath` each time and the same absolute CAS path. Look for
+`Cache hit` and `Cache miss` in the second build log. For CI comparisons,
+include cache restore and post-job save time in the job duration.
+
+### Local benchmark at `9a5f7f2`
+
+M2 Pro, Xcode 27.2 (27B52), XcodeGen 2.49.1. Each trial started with
+empty build directories, restored the selected archive if available,
+refreshed source timestamps, and regenerated the project. Times include
+local zstd extraction, `build-for-testing` and compression on cache key
+changes. They exclude checkout, project generation and network transfers.
+
+| Persisted files | Cold | Unchanged | Edit 1 | Edit 2 | Final archive |
+|---|---:|---:|---:|---:|---:|
+| DerivedData | 31.0s | 13.8s | 15.1s | 21.0s | 212 MB |
+| CAS | 24.5s | 6.5s | 13.2s | 15.3s | 234 MB |
+| Both | 29.0s | 13.2s | 15.5s | 15.6s | 446 MB |
+
+Each edit appended a private constant to `ContentView.swift` in a
+temporary checkout. The second edit reversed the order of the three
+configurations. CAS alone had the lowest elapsed time in both trials.
+The cold runs shared the machine’s OS caches and ran only once each.
 
 ## Synchronization rules (enforced in CI)
 
