@@ -46,6 +46,7 @@ jobs:
           --health-retries 10
     steps:
       - name: Record job start
+        working-directory: .
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
@@ -82,6 +83,7 @@ jobs:
 
       - name: Enforce time budget
         if: always()
+        working-directory: .
         run: |
           elapsed=$(( $(date +%s) - ${JOB_START_EPOCH:-0} ))
           echo "elapsed=${elapsed}s budget=${JOB_BUDGET_SECONDS}s"
@@ -101,6 +103,7 @@ jobs:
         working-directory: backend
     steps:
       - name: Record job start
+        working-directory: .
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
@@ -121,6 +124,7 @@ jobs:
 
       - name: Enforce time budget
         if: always()
+        working-directory: .
         run: |
           elapsed=$(( $(date +%s) - ${JOB_START_EPOCH:-0} ))
           echo "elapsed=${elapsed}s budget=${JOB_BUDGET_SECONDS}s"
