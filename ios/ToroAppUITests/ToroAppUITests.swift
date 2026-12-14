@@ -198,10 +198,23 @@ final class ToroAppUITests: XCTestCase {
                 \(app.debugDescription)
                 """)
         }
-        tapKeyboardDone(app)
+        // Move focus weight -> reps with Tab (both fields share
+        // the row's @FocusState; the keyboard stays up). Tapping
+        // reps directly fails per-environment: covered by the
+        // keyboard on the tall simulator, unfocused after a Done
+        // dismissal on CI. If Tab does not land, fall back to
+        // dismissing via Done and tapping reps.
         let repsField = app.textFields["set-reps-field"].firstMatch
         XCTAssertTrue(repsField.waitForExistence(timeout: 5))
-        if !typesIntoField(app, repsField, "8") {
+        app.typeText("\t")
+        Thread.sleep(forTimeInterval: 0.5)
+        app.typeText("8")
+        var repsTyped = ((repsField.value as? String) ?? "").hasSuffix("8")
+        if !repsTyped {
+            tapKeyboardDone(app)
+            repsTyped = typesIntoField(app, repsField, "8")
+        }
+        if !repsTyped {
             XCTFail("""
                 Reps field rejected typing: value=\(String(describing: repsField.value)) \
                 exists=\(repsField.exists) hittable=\(repsField.isHittable)
@@ -315,31 +328,34 @@ final class ToroAppUITests: XCTestCase {
         return centerVisible()
     }
 
-    /// Waits until the element exists, is hittable, fully inside
-    /// the window, and its frame stopped moving. On slow CI the
-    /// picker pop transition (and the relayout after it) runs for
-    /// seconds; interacting during it taps stale coordinates and
-    /// the element can briefly leave the accessibility tree.
-    /// Property polls (exists, isHittable, frame) do not record
-    /// failures the way actions do.
-    private func waitsUntilStable(
-        _ app: XCUIApplication, _ element: XCUIElement,
-        timeout: TimeInterval = 10
+    /// Scrolls until the element is hittable with its center
+    /// inside the window. Hittable is the criterion that matters
+    /// for a synthesized tap: a field covered by the keyboard
+    /// (previous field still focused) reports hittable=false
+    /// even though its AX frame is inside the window, and a tap
+    /// there hits keyboard keys. Swiping toward the element
+    /// scrolls it clear of the keyboard; swiping down with the
+    /// keyboard up dismisses it interactively instead — either
+    /// way the field becomes tappable.
+    private func scrollsUntilHittable(
+        _ app: XCUIApplication, _ element: XCUIElement
     ) -> Bool {
         let window = windowFrame(app)
-        let deadline = Date().addingTimeInterval(timeout)
-        var lastFrame = CGRect.null
-        while Date() < deadline {
-            if element.exists {
-                let frame = element.frame
-                let centerInside = !frame.isNull && frame != .zero
-                    && frame.midY >= 0 && frame.midY <= window.height
-                if centerInside, element.isHittable, frame == lastFrame {
-                    return true
-                }
-                lastFrame = centerInside ? frame : .null
+        for _ in 0..<12 {
+            guard element.exists else {
+                app.swipeUp()
+                Thread.sleep(forTimeInterval: 0.4)
+                continue
+            }
+            let frame = element.frame
+            let centerInside = !frame.isNull && frame != .zero
+                && frame.midY >= 0 && frame.midY <= window.height
+            if centerInside, element.isHittable { return true }
+            if frame.isNull || frame == .zero
+                || frame.midY > window.height / 2 {
+                app.swipeUp()
             } else {
-                lastFrame = .null
+                app.swipeDown()
             }
             Thread.sleep(forTimeInterval: 0.4)
         }
@@ -347,27 +363,18 @@ final class ToroAppUITests: XCTestCase {
     }
 
     /// Focuses a field, types, and verifies the text landed.
-    /// A bare synthesized tap does not focus this scroll-view
-    /// field on the CI simulator (iOS 26), however long we wait
-    /// for the keyboard afterwards, and element.typeText does
-    /// not focus either (it fails with 'no keyboard focus'). So
-    /// try tap, then a press (a longer touch the scroll view's
-    /// pan recognizer may accept as a tap), polling for the
-    /// keyboard by property access (which records no failures)
-    /// and typing through the app the moment it appears.
+    /// A bare synthesized tap does not always focus this
+    /// scroll-view field on the CI simulator (iOS 26), and
+    /// element.typeText does not focus either (it fails with
+    /// 'no keyboard focus' and records a hard error). So scroll
+    /// until hittable, tap (then press on retry), poll for the
+    /// keyboard by property access (which records no failures),
+    /// type through the app, and verify the value landed.
     private func typesIntoField(
         _ app: XCUIApplication, _ element: XCUIElement, _ text: String
     ) -> Bool {
         for attempt in 0..<3 {
-            // Re-scroll and re-stabilize before every attempt:
-            // async content loads can shift the field below the
-            // fold seconds after an earlier hittable check, and a
-            // tap synthesized at an offscreen center focuses
-            // nothing. Scrolling also decays momentum before the
-            // stability poll accepts the frame.
-            guard scrollsToHittable(app, element),
-                  waitsUntilStable(app, element, timeout: 6)
-            else { continue }
+            guard scrollsUntilHittable(app, element) else { continue }
             if attempt == 1 {
                 element.press(forDuration: 0.5)
             } else {
@@ -382,15 +389,10 @@ final class ToroAppUITests: XCTestCase {
                 }
                 Thread.sleep(forTimeInterval: 0.2)
             }
-            if focused {
-                app.typeText(text)
-            } else {
-                // The tap synthesized but the keyboard never
-                // appeared (CI reps field after a Done dismissal).
-                // Typing on the element itself focuses it — the
-                // pattern the picker name field uses in CI.
-                element.typeText(text)
-            }
+            // No element.typeText fallback: it does not focus
+            // either, and its synth failure records a hard error.
+            guard focused else { continue }
+            app.typeText(text)
             // Tolerant check: synthesized keystrokes occasionally
             // land twice ('6060'); the flow only needs the typed
             // value present in this field, not exact equality.
