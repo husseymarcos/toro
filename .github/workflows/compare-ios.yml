@@ -1,0 +1,113 @@
+name: Compare iOS caches
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  cold:
+    runs-on: macos-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [dd, cas]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+      - name: Fetch XcodeGen (pinned binary; brew install takes minutes)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          XCODEGEN_BIN="$(find "$RUNNER_TEMP/xcodegen" -name xcodegen -type f | head -1)"
+          dirname "$XCODEGEN_BIN" >> "$GITHUB_PATH"
+          "$XCODEGEN_BIN" --version
+      - run: xcodebuild -version
+      - uses: actions/cache@v4
+        with:
+          path: ${{ matrix.mode == 'cas' && '~/Library/Caches/toro-xcode-cas' || 'DerivedData' }}
+          key: bench-${{ github.run_id }}-${{ matrix.mode }}-${{ hashFiles('ios/**') }}
+          restore-keys: |
+            bench-${{ github.run_id }}-${{ matrix.mode }}-
+      - run: xcodegen generate --spec ios/project.yml
+      - name: Compile
+        run: |
+          flags=()
+          if [[ '${{ matrix.mode }}' == cas ]]; then
+            flags+=(COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$HOME/Library/Caches/toro-xcode-cas")
+          fi
+          xcodebuild build-for-testing -project ios/Toro.xcodeproj -scheme Toro -derivedDataPath DerivedData -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO "${flags[@]}" | tee "$RUNNER_TEMP/build.log"
+          grep -c 'Cache hit' "$RUNNER_TEMP/build.log" || true
+  warm:
+    needs: cold
+    runs-on: macos-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [dd, cas]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+      - name: Fetch XcodeGen (pinned binary; brew install takes minutes)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          XCODEGEN_BIN="$(find "$RUNNER_TEMP/xcodegen" -name xcodegen -type f | head -1)"
+          dirname "$XCODEGEN_BIN" >> "$GITHUB_PATH"
+          "$XCODEGEN_BIN" --version
+      - run: xcodebuild -version
+      - uses: actions/cache@v4
+        with:
+          path: ${{ matrix.mode == 'cas' && '~/Library/Caches/toro-xcode-cas' || 'DerivedData' }}
+          key: bench-${{ github.run_id }}-${{ matrix.mode }}-${{ hashFiles('ios/**') }}
+          restore-keys: |
+            bench-${{ github.run_id }}-${{ matrix.mode }}-
+      - run: xcodegen generate --spec ios/project.yml
+      - name: Compile
+        run: |
+          flags=()
+          if [[ '${{ matrix.mode }}' == cas ]]; then
+            flags+=(COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$HOME/Library/Caches/toro-xcode-cas")
+          fi
+          xcodebuild build-for-testing -project ios/Toro.xcodeproj -scheme Toro -derivedDataPath DerivedData -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO "${flags[@]}" | tee "$RUNNER_TEMP/build.log"
+          grep -c 'Cache hit' "$RUNNER_TEMP/build.log" || true
+  edit:
+    needs: cold
+    runs-on: macos-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [dd, cas]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+      - name: Fetch XcodeGen (pinned binary; brew install takes minutes)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          XCODEGEN_BIN="$(find "$RUNNER_TEMP/xcodegen" -name xcodegen -type f | head -1)"
+          dirname "$XCODEGEN_BIN" >> "$GITHUB_PATH"
+          "$XCODEGEN_BIN" --version
+      - run: xcodebuild -version
+      - run: echo 'private let benchmarkEdit = 1' >> ios/ToroApp/ContentView.swift
+      - uses: actions/cache@v4
+        with:
+          path: ${{ matrix.mode == 'cas' && '~/Library/Caches/toro-xcode-cas' || 'DerivedData' }}
+          key: bench-${{ github.run_id }}-${{ matrix.mode }}-${{ hashFiles('ios/**') }}
+          restore-keys: |
+            bench-${{ github.run_id }}-${{ matrix.mode }}-
+      - run: xcodegen generate --spec ios/project.yml
+      - name: Compile
+        run: |
+          flags=()
+          if [[ '${{ matrix.mode }}' == cas ]]; then
+            flags+=(COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$HOME/Library/Caches/toro-xcode-cas")
+          fi
+          xcodebuild build-for-testing -project ios/Toro.xcodeproj -scheme Toro -derivedDataPath DerivedData -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO "${flags[@]}" | tee "$RUNNER_TEMP/build.log"
+          grep -c 'Cache hit' "$RUNNER_TEMP/build.log" || true
