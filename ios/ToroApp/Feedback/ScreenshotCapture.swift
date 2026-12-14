@@ -25,67 +25,46 @@ enum ScreenshotCapture {
     /// Per window, capture tries `snapshotView` (composited by
     /// the window server, the reliable path for SwiftUI trees
     /// on newer OSes where `drawHierarchy` can come back blank),
-    /// then `drawHierarchy`, then a `layer.render` fallback;
-    /// blank results are skipped.
+    /// then `drawHierarchy`, then a `layer.render` fallback.
+    /// The first non-blank JPEG wins; if every attempt renders
+    /// blank (some simulator/OS combinations do that), the
+    /// first JPEG produced is returned anyway rather than no
+    /// screenshot at all — the sheet's toggle lets the user
+    /// drop it.
     static func captureJPEGData() -> Data? {
-        let windows = candidateWindows()
-        #if DEBUG
-        NSLog("[ScreenshotCapture] candidates: %@", windows.map {
-            "\($0.bounds) key=\($0.isKeyWindow) hidden=\($0.isHidden) level=\($0.windowLevel.rawValue)"
-        } as CVarArg)
-        #endif
-        for window in windows {
-            if let snapshot = window.snapshotView(afterScreenUpdates: true) {
-                let renderer = UIGraphicsImageRenderer(bounds: snapshot.bounds)
-                let image = renderer.image { _ in
-                    snapshot.drawHierarchy(
-                        in: snapshot.bounds, afterScreenUpdates: false)
-                }
-                if !isBlank(image), let data = jpegData(fitting: image) {
-                    #if DEBUG
-                    NSLog("[ScreenshotCapture] snapshotView ok %@", "\(image.size)" as CVarArg)
-                    #endif
-                    return data
-                }
-                #if DEBUG
-                NSLog("[ScreenshotCapture] snapshotView blank/nil %@", "\(image.size)" as CVarArg)
-                #endif
-            }
-            for afterScreenUpdates in [true, false] {
-                let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
-                let image = renderer.image { _ in
-                    window.drawHierarchy(
-                        in: window.bounds, afterScreenUpdates: afterScreenUpdates)
-                }
-                #if DEBUG
-                NSLog("[ScreenshotCapture] drawHierarchy(after=%@) size=%@ blank=%@ jpeg=%@",
-                      "\(afterScreenUpdates)" as CVarArg,
-                      "\(image.size)" as CVarArg,
-                      "\(isBlank(image))" as CVarArg,
-                      "\(String(describing: jpegData(fitting: image)?.count))" as CVarArg)
-                #endif
-                if !isBlank(image), let data = jpegData(fitting: image) {
-                    return data
-                }
-            }
-            let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
-            let image = renderer.image { context in
-                window.layer.render(in: context.cgContext)
-            }
-            #if DEBUG
-            NSLog("[ScreenshotCapture] layer.render size=%@ blank=%@ jpeg=%@",
-                  "\(image.size)" as CVarArg,
-                  "\(isBlank(image))" as CVarArg,
-                  "\(String(describing: jpegData(fitting: image)?.count))" as CVarArg)
-            #endif
-            if !isBlank(image), let data = jpegData(fitting: image) {
-                return data
+        var fallback: Data?
+        for window in candidateWindows() {
+            for image in captureAttempts(for: window) {
+                guard let data = jpegData(fitting: image) else { continue }
+                if !isBlank(image) { return data }
+                if fallback == nil { fallback = data }
             }
         }
-        #if DEBUG
-        NSLog("[ScreenshotCapture] giving up -> nil")
-        #endif
-        return nil
+        return fallback
+    }
+
+    /// One capture attempt per technique, in preference order.
+    private static func captureAttempts(for window: UIWindow) -> [UIImage] {
+        var images: [UIImage] = []
+        if let snapshot = window.snapshotView(afterScreenUpdates: true) {
+            let renderer = UIGraphicsImageRenderer(bounds: snapshot.bounds)
+            images.append(renderer.image { _ in
+                snapshot.drawHierarchy(
+                    in: snapshot.bounds, afterScreenUpdates: false)
+            })
+        }
+        for afterScreenUpdates in [true, false] {
+            let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+            images.append(renderer.image { _ in
+                window.drawHierarchy(
+                    in: window.bounds, afterScreenUpdates: afterScreenUpdates)
+            })
+        }
+        let renderer = UIGraphicsImageRenderer(bounds: window.bounds)
+        images.append(renderer.image { context in
+            window.layer.render(in: context.cgContext)
+        })
+        return images
     }
 
     /// Non-empty windows, largest first (the main scene window
@@ -102,11 +81,14 @@ enum ScreenshotCapture {
     }
 
     /// Whether the image is fully transparent (the capture
-    /// method declined to render), sampled into an explicit
-    /// 1x1 RGBA bitmap so the byte layout is known.
+    /// method declined to render). Samples the centre pixel
+    /// into an explicit 1x1 RGBA bitmap at 1:1 scale —
+    /// minifying the whole image into 1x1 to sample it is
+    /// not reliable across OS versions.
     private static func isBlank(_ image: UIImage) -> Bool {
         guard image.size.width > 0, image.size.height > 0,
-              let cgImage = image.cgImage
+              let cgImage = image.cgImage,
+              cgImage.width > 0, cgImage.height > 0
         else { return true }
         var pixel = [UInt8](repeating: 0, count: 4)
         let colorSpace = CGColorSpaceCreateDeviceRGB()
@@ -115,7 +97,14 @@ enum ScreenshotCapture {
             bytesPerRow: 4, space: colorSpace,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return false }
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        context.translateBy(
+            x: -CGFloat(cgImage.width / 2),
+            y: -CGFloat(cgImage.height / 2))
+        context.draw(
+            cgImage,
+            in: CGRect(
+                x: 0, y: 0,
+                width: cgImage.width, height: cgImage.height))
         return pixel[3] == 0
     }
 
