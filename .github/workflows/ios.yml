@@ -1,13 +1,17 @@
 name: iOS
 
-# Speed layout (see PR that introduced it):
+# Speed layout (see docs/ios-testing.md):
 # - pull_request: unit tests + a compile-only build. No simulator
-#   boot, no UI test execution. Warm-cache target is ~1 minute.
-# - push to main + nightly schedule + merge_group: the full UI
-#   suite, sharded across parallel jobs. UI tests cost minutes,
-#   so they guard main (and the merge queue, when enabled)
-#   instead of slowing every PR iteration. Selection only
-#   narrows PR feedback; the merge queue runs everything.
+#   boot, no UI test execution.
+# - push to main: unit tests only (~1 minute, green-or-red fast).
+#   Simulator UI shards never gate main: a cold simulator boot
+#   plus xcodebuild overhead costs 4-12 minutes per shard even
+#   when every test passes quickly.
+# - schedule (nightly) + workflow_dispatch: the full UI suite,
+#   sharded across parallel jobs. This is where simulator tests
+#   belong; run them manually with workflow_dispatch when a fix
+#   needs proof before the nightly.
+# - merge_group: unit tests only, as the fast merge-queue gate.
 # - Branch pushes do not trigger a second run: pull_request alone
 #   covers them (the old push+pull_request pair ran everything twice).
 
@@ -25,6 +29,7 @@ on:
     - cron: "23 6 * * *"
   merge_group:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -54,6 +59,15 @@ jobs:
           # must use token colors (Color.canvas, Color.accent, ...) instead.
           if grep -rnE '#[0-9A-Fa-f]{6}\b|Color\(red:|UIColor\(red:' ios --include='*.swift'; then
             echo "::error::Hard-coded color outside design/generated/ToroTokens.swift — use a Toro token instead." >&2
+            exit 1
+          fi
+      - name: Check UI tests wait on conditions, not fixed sleeps
+        run: |
+          # Fixed-sleep synchronization flakes on slow CI
+          # simulators (see docs/ios-testing.md). Wait with
+          # waitForExistence / predicate expectations instead.
+          if grep -rnE 'Thread\.sleep|typeText\("\\t"\)' ios/ToroAppUITests --include='*.swift'; then
+            echo "::error::Fixed-sleep sync in UI tests — see docs/ios-testing.md." >&2
             exit 1
           fi
       - uses: actions/cache@v4
@@ -94,7 +108,7 @@ jobs:
             https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
           unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
           XCODEGEN_BIN="$(find "$RUNNER_TEMP/xcodegen" -name xcodegen -type f | head -1)"
-          echo "$(dirname "$XCODEGEN_BIN")" >> "$GITHUB_PATH"
+          dirname "$XCODEGEN_BIN" >> "$GITHUB_PATH"
           "$XCODEGEN_BIN" --version
       - uses: actions/cache@v4
         with:
@@ -112,7 +126,8 @@ jobs:
             -scheme Toro \
             -derivedDataPath DerivedData \
             -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO
 
       - name: Enforce time budget
         if: always()
@@ -126,7 +141,7 @@ jobs:
 
   ui:
     name: ui (${{ matrix.shard }})
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 30
     env:
@@ -153,7 +168,7 @@ jobs:
             https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
           unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
           XCODEGEN_BIN="$(find "$RUNNER_TEMP/xcodegen" -name xcodegen -type f | head -1)"
-          echo "$(dirname "$XCODEGEN_BIN")" >> "$GITHUB_PATH"
+          dirname "$XCODEGEN_BIN" >> "$GITHUB_PATH"
           "$XCODEGEN_BIN" --version
       - uses: actions/cache@v4
         with:

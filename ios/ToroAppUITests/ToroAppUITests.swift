@@ -198,23 +198,15 @@ final class ToroAppUITests: XCTestCase {
                 \(app.debugDescription)
                 """)
         }
-        // Move focus weight -> reps with Tab (both fields share
-        // the row's @FocusState; the keyboard stays up). Tapping
-        // reps directly fails per-environment: covered by the
-        // keyboard on the tall simulator, unfocused after a Done
-        // dismissal on CI. If Tab does not land, fall back to
-        // dismissing via Done and tapping reps.
+        // Focus reps through the same helper as every other
+        // field: Done dismisses the weight keyboard first, then
+        // typesIntoField scrolls/focuses/types/verifies. The old
+        // Tab-keystroke path lost focus on slow CI simulators
+        // (see docs/ios-testing.md).
+        tapKeyboardDone(app)
         let repsField = app.textFields["set-reps-field"].firstMatch
         XCTAssertTrue(repsField.waitForExistence(timeout: 5))
-        app.typeText("\t")
-        Thread.sleep(forTimeInterval: 0.5)
-        app.typeText("8")
-        var repsTyped = ((repsField.value as? String) ?? "").hasSuffix("8")
-        if !repsTyped {
-            tapKeyboardDone(app)
-            repsTyped = typesIntoField(app, repsField, "8")
-        }
-        if !repsTyped {
+        if !typesIntoField(app, repsField, "8") {
             XCTFail("""
                 Reps field rejected typing: value=\(String(describing: repsField.value)) \
                 exists=\(repsField.exists) hittable=\(repsField.isHittable)
@@ -314,7 +306,7 @@ final class ToroAppUITests: XCTestCase {
             // snapshot failure instead of returning a null rect.
             guard element.exists else {
                 app.swipeUp()
-                Thread.sleep(forTimeInterval: 0.4)
+                settle(seconds: 0.4)
                 continue
             }
             let frame = element.frame
@@ -323,7 +315,7 @@ final class ToroAppUITests: XCTestCase {
             } else {
                 app.swipeDown()
             }
-            Thread.sleep(forTimeInterval: 0.4)
+            settle(seconds: 0.4)
         }
         return centerVisible()
     }
@@ -344,7 +336,7 @@ final class ToroAppUITests: XCTestCase {
         for _ in 0..<12 {
             guard element.exists else {
                 app.swipeUp()
-                Thread.sleep(forTimeInterval: 0.4)
+                settle(seconds: 0.4)
                 continue
             }
             let frame = element.frame
@@ -357,7 +349,7 @@ final class ToroAppUITests: XCTestCase {
             } else {
                 app.swipeDown()
             }
-            Thread.sleep(forTimeInterval: 0.4)
+            settle(seconds: 0.4)
         }
         return false
     }
@@ -380,15 +372,8 @@ final class ToroAppUITests: XCTestCase {
             } else {
                 element.tap()
             }
-            let focusDeadline = Date().addingTimeInterval(4)
-            var focused = false
-            while Date() < focusDeadline {
-                if app.keyboards.firstMatch.exists {
-                    focused = true
-                    break
-                }
-                Thread.sleep(forTimeInterval: 0.2)
-            }
+            let focused = app.keyboards.firstMatch
+                .waitForExistence(timeout: 4)
             // No element.typeText fallback: it does not focus
             // either, and its synth failure records a hard error.
             guard focused else { continue }
@@ -401,16 +386,13 @@ final class ToroAppUITests: XCTestCase {
             // already up, so its presence proved nothing about
             // this field); retry the whole attempt instead of
             // giving up.
-            let deadline = Date().addingTimeInterval(5)
-            var landed = false
-            while Date() < deadline {
-                if ((element.value as? String) ?? "").hasSuffix(text) {
-                    landed = true
-                    break
-                }
-                Thread.sleep(forTimeInterval: 0.3)
+            let landedExpectation = expectation(
+                for: NSPredicate(format: "value ENDSWITH %@", text),
+                evaluatedWith: element
+            )
+            if XCTWaiter().wait(for: [landedExpectation], timeout: 5) == .completed {
+                return true
             }
-            if landed { return true }
         }
         return false
     }
@@ -447,7 +429,7 @@ final class ToroAppUITests: XCTestCase {
                 stablePolls = 0
                 lastFrame = frame
             }
-            Thread.sleep(forTimeInterval: 0.3)
+            settle(seconds: 0.3)
         }
         let dones = app.toolbars.buttons.matching(identifier: "Done")
         for candidate in dones.allElementsBoundByIndex
@@ -580,6 +562,10 @@ final class ToroAppUITests: XCTestCase {
 
     /// Screenshots taken mid-push/sheet animation show a half-
     /// transformed view; pause briefly after each transition.
+    /// The polling helpers also reuse this between condition
+    /// re-checks — it is a pause, never the synchronization
+    /// itself (fixed-sleep sync is banned here, see
+    /// docs/ios-testing.md).
     private func settle(seconds: TimeInterval = 1.2) {
         let settled = expectation(description: "settle")
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
