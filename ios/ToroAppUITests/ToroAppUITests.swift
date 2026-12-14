@@ -174,6 +174,16 @@ final class ToroAppUITests: XCTestCase {
         XCTAssertTrue(scrollsToHittable(app, create))
         create.tap()
 
+        // Wait for the picker pop to fully finish before touching
+        // the logger. During the transition the logger's frames
+        // are offset and its elements flap in and out of snapshots
+        // on slow CI; interacting then taps stale coordinates
+        // (and has popped the navigation twice, back to Today).
+        XCTAssertTrue(
+            app.textFields["custom-exercise-name"]
+                .waitForNonExistence(timeout: 15),
+            "Picker must finish popping before logging sets")
+
         let weightField = app.textFields["set-weight-field"].firstMatch
         XCTAssertTrue(weightField.waitForExistence(timeout: 10))
         capture(app, named: "workout-sets")
@@ -271,6 +281,14 @@ final class ToroAppUITests: XCTestCase {
         }
         for _ in 0..<20 {
             if centerVisible() { return true }
+            // Re-check existence immediately before reading the
+            // frame: reading it on a vanished element records a
+            // snapshot failure instead of returning a null rect.
+            guard element.exists else {
+                app.swipeUp()
+                Thread.sleep(forTimeInterval: 0.25)
+                continue
+            }
             let frame = element.frame
             if frame.isNull || frame == .zero || frame.midY > window.midY {
                 app.swipeUp()
