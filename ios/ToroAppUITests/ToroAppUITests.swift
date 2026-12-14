@@ -93,6 +93,39 @@ final class ToroAppUITests: XCTestCase {
         capture(app, named: "run-builder")
     }
 
+    /// #45: the simulated GPX interval run (`--simulate-gpx-run`)
+    /// drives the active-run screen in the simulator — big-numeral
+    /// remaining/step while running, then the RPE/shoe ask after the
+    /// final step, and Save dismisses back to the tabs.
+    func testSimulatedGPXRunCompletesEndToEnd() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--simulate-gpx-run"]
+        app.launch()
+
+        let screen = app.descendants(matching: .any)["active-run-screen"]
+        XCTAssertTrue(screen.waitForExistence(timeout: 10))
+
+        let remaining = app.staticTexts["active-run-remaining"]
+        XCTAssertTrue(remaining.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["active-run-step"].exists)
+        settle()
+        capture(app, named: "active-run")
+
+        let save = app.buttons["save-run-button"]
+        XCTAssertTrue(
+            save.waitForExistence(timeout: 30),
+            "GPX run should finish and reach the RPE/shoe ask")
+        settle()
+        capture(app, named: "run-finish-ask")
+
+        save.tap()
+        let dismissed = expectation(
+            for: NSPredicate(format: "exists == false"),
+            evaluatedWith: remaining
+        )
+        wait(for: [dismissed], timeout: 10)
+    }
+
     /// Screenshots taken mid-push/sheet animation show a half-
     /// transformed view; pause briefly after each transition.
     private func settle(seconds: TimeInterval = 1.2) {

@@ -3,16 +3,14 @@ import SwiftUI
 import ToroKit
 
 /// Today tab: what is on the board for today. Planned runs
-/// scheduled for today (#44) open the structured run viewer; the
-/// #41 GPS recorder controls live here until the pocket-run screen
-/// lands, and the #79 padel match logger opens from here.
+/// scheduled for today (#44) open the structured run viewer, a
+/// free run opens the active-run screen (#45), and the #79 padel
+/// match logger opens from here.
 struct TodayTabView: View {
-    @ObservedObject var recorder: RunRecorder
-    var speaker: VoiceCoachSpeaker
-    var onNewRun: () -> Void
     @Query(sort: \Workout.scheduledDate) private var workouts: [Workout]
     @State private var showingBuilder = false
     @State private var showingPadelLog = false
+    @State private var showingFreeRun = false
 
     private var todaysRuns: [WorkoutDTO] {
         let today = CalendarDay(date: Date())
@@ -83,8 +81,16 @@ struct TodayTabView: View {
                     }
 
                     ToroCard {
-                        RunRecorderView(recorder: recorder, speaker: speaker, onNewRun: onNewRun)
-                            .frame(maxWidth: .infinity)
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Free run")
+                                .font(.toroHeading())
+                                .foregroundStyle(Color.fg)
+                            Text("Start recording without a planned workout. Steps, voice cues, and the Live Activity work the same.")
+                                .font(.toroCaption())
+                                .foregroundStyle(Color.muted)
+                            Button("Start a free run") { showingFreeRun = true }
+                                .buttonStyle(.borderedProminent)
+                        }
                     }
 
                     ToroPrimaryButton(title: "Log a workout") {
@@ -108,6 +114,9 @@ struct TodayTabView: View {
             .sheet(isPresented: $showingPadelLog) {
                 PadelMatchLogView()
             }
+            .fullScreenCover(isPresented: $showingFreeRun) {
+                ActiveRunView(workout: nil)
+            }
         }
         .background(Color.canvas)
         .feedbackScreen("Today")
@@ -115,12 +124,11 @@ struct TodayTabView: View {
 }
 
 #Preview {
-    @Previewable @State var recorder = RunRecorder()
-    @Previewable @State var speaker = VoiceCoachSpeaker()
-    TodayTabView(recorder: recorder, speaker: speaker) {
-        speaker.stop()
-        recorder = RunRecorder()
-    }
+    TodayTabView()
+        .environment(SyncEngine(
+            container: try! ToroSchema.makeContainer(inMemory: true),
+            apiProvider: { nil }
+        ))
     .environment(FeedbackContext())
     // swiftlint:disable:next force_try
     .modelContainer(try! ToroSchema.makeContainer(inMemory: true))

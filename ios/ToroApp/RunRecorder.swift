@@ -166,6 +166,7 @@ final class RunRecorder: NSObject, ObservableObject {
         guard state == .recording else { return }
         var fix = fix
         if needsSegmentStart { fix.startsNewSegment = true }
+        fix.pauseOffsetSeconds = pausedDurationSeconds
         guard let accepted = filter.consider(fix) else { return }
         needsSegmentStart = false
         lastLocationError = nil

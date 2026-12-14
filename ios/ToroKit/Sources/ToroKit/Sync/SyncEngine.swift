@@ -25,6 +25,33 @@ public enum SyncBackoff {
     }
 }
 
+/// One outbox write for `SyncEngine.enqueueAll` — the same snapshot
+/// `enqueue` takes, built ahead so a batch can commit atomically.
+public struct OutboxWrite: Sendable {
+    public let resourcePath: String
+    public let resourceId: UUID
+    public let operation: OutboxEntry.Operation
+    public let payload: Data?
+    public let clientUpdatedAt: Date
+
+    public static func upsert<T: SyncedResource>(_ resource: T) throws -> OutboxWrite {
+        OutboxWrite(
+            resourcePath: T.resourcePath, resourceId: resource.id,
+            operation: .upsert,
+            payload: try ToroJSONCoding.makeEncoder().encode(resource),
+            clientUpdatedAt: resource.clientUpdatedAt)
+    }
+
+    public static func delete<T: SyncedResource>(
+        _ type: T.Type, id: UUID, clientUpdatedAt: Date
+    ) -> OutboxWrite {
+        OutboxWrite(
+            resourcePath: T.resourcePath, resourceId: id,
+            operation: .delete, payload: nil,
+            clientUpdatedAt: clientUpdatedAt)
+    }
+}
+
 /// Offline outbox sync engine (issue #29, ADR-0001).
 ///
 /// Local mutations are snapshotted into the SwiftData-backed outbox
@@ -120,6 +147,32 @@ public final class SyncEngine {
         )
     }
 
+    /// Snapshots several writes into the outbox in ONE transaction:
+    /// either every entry lands or none does. Use for row pairs that
+    /// must sync together (a completed workout and its telemetry),
+    /// so an app exit mid-save can never leave half the pair queued.
+    public func enqueueAll(_ writes: [OutboxWrite]) throws {
+        let context = ModelContext(container)
+        try enqueueAll(writes, in: context)
+        try context.save()
+        refreshPendingCount()
+    }
+
+    /// Stages several writes in `context` without saving: the
+    /// caller commits rows and outbox entries together with one
+    /// save, so the pair lands atomically or not at all. Call
+    /// `refreshPendingCount()` after that save.
+    public func enqueueAll(_ writes: [OutboxWrite], in context: ModelContext) throws {
+        var nextSequence = try nextSequence(in: context)
+        for write in writes {
+            try applyEntry(
+                path: write.resourcePath, id: write.resourceId,
+                operation: write.operation, payload: write.payload,
+                clientUpdatedAt: write.clientUpdatedAt,
+                in: context, nextSequence: &nextSequence)
+        }
+    }
+
     /// Enqueues a soft delete. Replaces any pending upsert for the
     /// row (create-then-delete while offline becomes one delete,
     /// which the server treats as a no-op for a missing row).
@@ -137,6 +190,32 @@ public final class SyncEngine {
         payload: Data?, clientUpdatedAt: Date
     ) throws {
         let context = ModelContext(container)
+        var nextSequence = try nextSequence(in: context)
+        try applyEntry(
+            path: path, id: id, operation: operation, payload: payload,
+            clientUpdatedAt: clientUpdatedAt,
+            in: context, nextSequence: &nextSequence)
+        try context.save()
+        refreshPendingCount()
+    }
+
+    private func nextSequence(in context: ModelContext) throws -> Int64 {
+        let last = try context.fetch(
+            FetchDescriptor<OutboxEntry>(
+                sortBy: [SortDescriptor(\OutboxEntry.sequence, order: .reverse)]
+            )
+        ).first
+        return (last?.sequence ?? 0) + 1
+    }
+
+    /// Mutates one outbox entry in `context` without saving; the
+    /// caller owns the transaction. `nextSequence` advances only
+    /// when a new entry is inserted, keeping batch order stable.
+    private func applyEntry(
+        path: String, id: UUID, operation: OutboxEntry.Operation,
+        payload: Data?, clientUpdatedAt: Date,
+        in context: ModelContext, nextSequence: inout Int64
+    ) throws {
         let descriptor = FetchDescriptor<OutboxEntry>(
             predicate: #Predicate { $0.resourcePath == path && $0.resourceId == id }
         )
@@ -149,19 +228,13 @@ public final class SyncEngine {
             existing.isFailed = false
             existing.lastError = nil
         } else {
-            let last = try context.fetch(
-                FetchDescriptor<OutboxEntry>(
-                    sortBy: [SortDescriptor(\OutboxEntry.sequence, order: .reverse)]
-                )
-            ).first
             context.insert(OutboxEntry(
                 resourcePath: path, resourceId: id, operation: operation,
                 payload: payload, clientUpdatedAt: clientUpdatedAt,
-                sequence: (last?.sequence ?? 0) + 1, enqueuedAt: now()
+                sequence: nextSequence, enqueuedAt: now()
             ))
+            nextSequence += 1
         }
-        try context.save()
-        refreshPendingCount()
     }
 
     // MARK: - Lifecycle

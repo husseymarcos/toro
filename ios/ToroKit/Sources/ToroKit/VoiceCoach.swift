@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the voice coach is allowed to say. Persisted by the app target
-/// (see `RunRecorderView`); kept here so phrase generation stays pure
+/// (see `ActiveRunView`); kept here so phrase generation stays pure
 /// and testable without `AVFoundation`.
 public struct VoiceCoachSettings: Equatable, Sendable {
     /// Master switch for spoken cues. When off, every event maps to no

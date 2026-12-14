@@ -22,6 +22,12 @@ public struct RunSample: Equatable, Sendable {
     /// after a pause. Distance and elevation never bridge a segment break,
     /// so a paused gap contributes no phantom metres.
     public var startsNewSegment: Bool
+    /// Total paused time accumulated before this fix was accepted,
+    /// stamped by the recorder at acceptance. Subtracting it from
+    /// `timestamp` gives active-run timeline time; capturing it per
+    /// fix (rather than reading a live pause total at consume time)
+    /// keeps buffered fixes on the correct side of a pause/resume.
+    public var pauseOffsetSeconds: TimeInterval
 
     public init(
         timestamp: Date,
@@ -30,7 +36,8 @@ public struct RunSample: Equatable, Sendable {
         altitudeMeters: Double? = nil,
         horizontalAccuracyMeters: Double,
         speedMetersPerSecond: Double? = nil,
-        startsNewSegment: Bool = false
+        startsNewSegment: Bool = false,
+        pauseOffsetSeconds: TimeInterval = 0
     ) {
         self.timestamp = timestamp
         self.latitude = latitude
@@ -39,5 +46,6 @@ public struct RunSample: Equatable, Sendable {
         self.horizontalAccuracyMeters = horizontalAccuracyMeters
         self.speedMetersPerSecond = speedMetersPerSecond
         self.startsNewSegment = startsNewSegment
+        self.pauseOffsetSeconds = pauseOffsetSeconds
     }
 }
