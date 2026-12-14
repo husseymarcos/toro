@@ -66,8 +66,9 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
             https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
           unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
-          echo "$(dirname "$(find "$RUNNER_TEMP/xcodegen" -name xcodegen -type f | head -1)")" >> "$GITHUB_PATH"
-          xcodegen --version
+          XCODEGEN_BIN="$(find "$RUNNER_TEMP/xcodegen" -name xcodegen -type f | head -1)"
+          echo "$(dirname "$XCODEGEN_BIN")" >> "$GITHUB_PATH"
+          "$XCODEGEN_BIN" --version
       - uses: actions/cache@v4
         with:
           path: DerivedData
@@ -108,8 +109,9 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
             https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
           unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
-          echo "$(dirname "$(find "$RUNNER_TEMP/xcodegen" -name xcodegen -type f | head -1)")" >> "$GITHUB_PATH"
-          xcodegen --version
+          XCODEGEN_BIN="$(find "$RUNNER_TEMP/xcodegen" -name xcodegen -type f | head -1)"
+          echo "$(dirname "$XCODEGEN_BIN")" >> "$GITHUB_PATH"
+          "$XCODEGEN_BIN" --version
       - uses: actions/cache@v4
         with:
           path: DerivedData

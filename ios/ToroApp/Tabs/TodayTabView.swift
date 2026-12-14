@@ -2,10 +2,11 @@ import SwiftData
 import SwiftUI
 import ToroKit
 
-/// Today tab: what is on the board for today. Planned runs
-/// scheduled for today (#44) open the structured run viewer, a
-/// free run opens the active-run screen (#45), and the #79 padel
-/// match logger opens from here.
+/// Today tab: what is on the board for today. The readiness
+/// check-in card (#30) leads; planned runs scheduled for today
+/// (#44) open the structured run viewer, a free run opens the
+/// active-run screen (#45), and the #79 padel match logger
+/// opens from here.
 struct TodayTabView: View {
     @Query(sort: \Workout.scheduledDate) private var workouts: [Workout]
     @State private var showingBuilder = false
@@ -34,6 +35,8 @@ struct TodayTabView: View {
                             .font(.toroCaption())
                             .foregroundStyle(Color.muted)
                     }
+
+                    ReadinessCheckinCard()
 
                     ToroCard {
                         VStack(alignment: .leading, spacing: 12) {
@@ -125,11 +128,11 @@ struct TodayTabView: View {
 
 #Preview {
     TodayTabView()
-        .environment(SyncEngine(
-            container: try! ToroSchema.makeContainer(inMemory: true),
-            apiProvider: { nil }
-        ))
     .environment(FeedbackContext())
+    .environment(SyncEngine(
+        container: try! ToroSchema.makeContainer(inMemory: true),
+        apiProvider: { nil }
+    ))
     // swiftlint:disable:next force_try
     .modelContainer(try! ToroSchema.makeContainer(inMemory: true))
     .environment(\.colorScheme, .dark)

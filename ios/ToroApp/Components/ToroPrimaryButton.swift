@@ -4,6 +4,8 @@ import SwiftUI
 /// text on top. Presses sink slightly, matching the web gloss press.
 struct ToroPrimaryButton: View {
     let title: String
+    var isDisabled = false
+    var accessibilityIdentifier: String?
     var action: () -> Void
 
     var body: some View {
@@ -20,6 +22,9 @@ struct ToroPrimaryButton: View {
                 }
         }
         .buttonStyle(ToroPressStyle())
+        .disabled(isDisabled)
+        .opacity(isDisabled ? 0.55 : 1)
+        .accessibilityIdentifier(accessibilityIdentifier ?? title)
     }
 }
 

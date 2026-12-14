@@ -57,6 +57,67 @@ final class ToroAppUITests: XCTestCase {
         capture(app, named: "today-after-feedback")
     }
 
+    /// Readiness card (#30): the form saves a check-in for today
+    /// (bodyweight typed, soreness picked), collapses to the
+    /// summary, and Edit reopens the form with the saved values.
+    /// Handles a simulator that already holds today's check-in
+    /// from an earlier run by going through Edit first.
+    func testReadinessCheckinSaveAndEdit() {
+        let app = XCUIApplication()
+        app.launch()
+
+        let saveButton = app.buttons["readiness.save"]
+        let editButton = app.buttons["readiness.edit"]
+        if editButton.waitForExistence(timeout: 10) {
+            editButton.tap()
+        }
+        XCTAssertTrue(
+            saveButton.waitForExistence(timeout: 10),
+            "Readiness form should be showing (fresh or via Edit)")
+        XCTAssertTrue(app.steppers["readiness.sleep"].exists)
+        capture(app, named: "readiness-form")
+
+        let soreness4 = app.buttons["readiness.soreness.4"]
+        XCTAssertTrue(soreness4.exists)
+        soreness4.tap()
+
+        let bodyweight = app.textFields["readiness.bodyweight"]
+        XCTAssertTrue(bodyweight.exists)
+        bodyweight.tap()
+        if let current = bodyweight.value as? String,
+           !current.isEmpty, current != "kg", !current.hasPrefix("Last") {
+            bodyweight.typeText(
+                String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
+        }
+        bodyweight.typeText("81.5")
+        app.buttons["readiness.done"].tap()
+
+        let note = app.textFields["readiness.note"]
+        XCTAssertTrue(note.exists)
+        note.tap()
+        note.typeText("Legs heavy")
+        app.buttons["readiness.done"].tap()
+
+        app.swipeUp()
+        saveButton.tap()
+
+        let savedWeight = app.staticTexts["81.5 kg"]
+        XCTAssertTrue(
+            savedWeight.waitForExistence(timeout: 10),
+            "After saving, the card should collapse to today's summary")
+        XCTAssertTrue(app.buttons["readiness.edit"].exists)
+        capture(app, named: "readiness-saved")
+
+        app.buttons["readiness.edit"].tap()
+        XCTAssertTrue(saveButton.waitForExistence(timeout: 10))
+        let reopened = app.textFields["readiness.bodyweight"]
+        XCTAssertTrue(reopened.waitForExistence(timeout: 5))
+        XCTAssertEqual(
+            reopened.value as? String, "81.5",
+            "Editing should reopen with the saved bodyweight")
+        capture(app, named: "readiness-edit")
+    }
+
     // No shake UI test: XCUITest has no motion-event API
     // (`XCUIDevice` exposes no shake in current SDKs). The shake
     // detector and the button above call the same

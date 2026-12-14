@@ -137,6 +137,94 @@ private func deleteWorkoutOrphans(_ context: ModelContext, _ dto: WorkoutDTO) {
     }
 }
 
+/// Reconciles a pulled readiness row with a same-day local
+/// duplicate created offline under a different client UUID
+/// (issue #30, Sol S2). The server allows one live row per date,
+/// so the offline row's upsert was rejected (409) and
+/// dead-lettered; without this, the edit would sit rejected
+/// until the user happened to edit again, and become
+/// unreachable once the day rolled over. The merged row is the
+/// survivor (the server knows its id): a newer local duplicate's
+/// values fold into it and requeue as an upsert under the
+/// survivor's id, the duplicate is soft-deleted, and its outbox
+/// entries (pending or dead-lettered) are removed. The
+/// follow-up push in `SyncEngine.performSync` lands the folded
+/// values in the same reconnect sync.
+private func reconcileReadinessDuplicate(
+    _ context: ModelContext, _ dto: ReadinessCheckinDTO
+) {
+    // Only a live server row can absorb a duplicate. A merged
+    // tombstone (or a survivor the merge just deleted) must
+    // leave a valid same-day local check-in — and its queued
+    // write — alone to sync on its own.
+    guard dto.deletedAt == nil else { return }
+    guard let survivor = (try? context.fetch(
+        FetchDescriptor<ReadinessCheckin>(
+            predicate: #Predicate { $0.id == dto.id })
+    ))?.first, survivor.deletedAt == nil else { return }
+    let duplicates = ((try? context.fetch(
+        FetchDescriptor<ReadinessCheckin>())) ?? [])
+        .filter { $0.deletedAt == nil && $0.day == dto.date && $0.id != dto.id }
+    guard !duplicates.isEmpty else { return }
+
+    var needsUpsert = false
+    for duplicate in duplicates {
+        if duplicate.clientUpdatedAt > survivor.clientUpdatedAt {
+            survivor.bodyweightKg = duplicate.bodyweightKg
+            survivor.sleepHours = duplicate.sleepHours
+            survivor.soreness15 = duplicate.soreness15
+            survivor.energy15 = duplicate.energy15
+            survivor.notes = duplicate.notes
+            survivor.clientUpdatedAt = duplicate.clientUpdatedAt
+            survivor.updatedAt = duplicate.updatedAt
+            survivor.deletedAt = nil
+            needsUpsert = true
+        }
+        let retiredAt = max(
+            duplicate.clientUpdatedAt, survivor.updatedAt,
+            survivor.clientUpdatedAt)
+        duplicate.deletedAt = retiredAt
+        duplicate.clientUpdatedAt = retiredAt
+        let duplicateID = duplicate.id
+        let readinessPath = ReadinessCheckinDTO.resourcePath
+        if let entries = try? context.fetch(FetchDescriptor<OutboxEntry>(
+            predicate: #Predicate {
+                $0.resourceId == duplicateID && $0.resourcePath == readinessPath
+            })
+        ) {
+            for entry in entries { context.delete(entry) }
+        }
+    }
+
+    guard needsUpsert,
+          let payload = try? ToroJSONCoding.makeEncoder().encode(survivor.dto)
+    else { return }
+    let survivorID = survivor.id
+    let readinessPath = ReadinessCheckinDTO.resourcePath
+    if let existing = (try? context.fetch(FetchDescriptor<OutboxEntry>(
+        predicate: #Predicate {
+            $0.resourceId == survivorID && $0.resourcePath == readinessPath
+        })
+    ))?.first {
+        existing.operation = .upsert
+        existing.payload = payload
+        existing.clientUpdatedAt = survivor.clientUpdatedAt
+        existing.attemptCount = 0
+        existing.nextAttemptAt = nil
+        existing.isFailed = false
+        existing.lastError = nil
+    } else {
+        let lastSequence = (try? context.fetch(FetchDescriptor<OutboxEntry>(
+            sortBy: [SortDescriptor(\OutboxEntry.sequence, order: .reverse)])
+        ))?.first?.sequence ?? 0
+        context.insert(OutboxEntry(
+            resourcePath: ReadinessCheckinDTO.resourcePath,
+            resourceId: survivor.id, operation: .upsert, payload: payload,
+            clientUpdatedAt: survivor.clientUpdatedAt,
+            sequence: lastSequence + 1, enqueuedAt: survivor.clientUpdatedAt))
+    }
+}
+
 /// Deletes sets of `exerciseId` that a merged exercise DTO no longer
 /// contains (same detached-instance cleanup as for workouts).
 private func deleteSetOrphans(_ context: ModelContext, _ dto: WorkoutExerciseDTO) {
@@ -186,7 +274,8 @@ enum SyncResources {
             make: { ReadinessCheckin(dto: $0) },
             apply: { $0.apply(dto: $1) },
             clientUpdatedAt: { $0.clientUpdatedAt },
-            dtoOf: { $0.dto }
+            dtoOf: { $0.dto },
+            afterMerge: { reconcileReadinessDuplicate($0, $1) }
         ),
         makeResource(
             FeedbackItemDTO.self, FeedbackItem.self,
