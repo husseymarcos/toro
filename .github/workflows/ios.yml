@@ -1,22 +1,39 @@
 name: iOS
 
+# Speed layout (see PR that introduced it):
+# - pull_request: unit tests + a compile-only build. No simulator
+#   boot, no UI test execution. Warm-cache target is ~1 minute.
+# - push to main + nightly schedule: the full UI suite, sharded
+#   across parallel jobs. UI tests cost minutes, so they guard
+#   main instead of slowing every PR iteration.
+# - Branch pushes do not trigger a second run: pull_request alone
+#   covers them (the old push+pull_request pair ran everything twice).
+
 on:
-  push:
-    paths:
-      - "ios/**"
-      - ".github/workflows/ios.yml"
   pull_request:
     paths:
       - "ios/**"
       - ".github/workflows/ios.yml"
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  schedule:
+    - cron: "23 6 * * *"
 
 permissions:
   contents: read
 
+concurrency:
+  group: ios-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  ios:
-    name: ios
+  unit:
+    name: unit (ToroKit)
     runs-on: macos-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Check for hard-coded colors outside the generated tokens
@@ -28,10 +45,78 @@ jobs:
             echo "::error::Hard-coded color outside design/generated/ToroTokens.swift — use a Toro token instead." >&2
             exit 1
           fi
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - uses: actions/cache@v4
+        with:
+          path: ios/ToroKit/.build
+          key: torokit-${{ runner.os }}-${{ hashFiles('ios/ToroKit/Package.swift', 'ios/ToroKit/Package.resolved') }}
+          restore-keys: |
+            torokit-${{ runner.os }}-
       - name: Test ToroKit (no simulator)
         run: swift test --package-path ios/ToroKit
+
+  build:
+    name: build
+    if: github.event_name == 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch XcodeGen (pinned binary; brew install takes minutes)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          echo "$(dirname "$(find "$RUNNER_TEMP/xcodegen" -name xcodegen -type f | head -1)")" >> "$GITHUB_PATH"
+          xcodegen --version
+      - uses: actions/cache@v4
+        with:
+          path: DerivedData
+          key: dd-${{ runner.os }}-${{ hashFiles('ios/project.yml', 'ios/ToroKit/Package.swift', 'ios/ToroKit/Package.resolved') }}-${{ hashFiles('ios/ToroApp/**', 'ios/ToroKit/**', 'ios/ToroAppTests/**', 'ios/ToroAppUITests/**', 'ios/ToroWidgets/**', 'ios/project.yml') }}
+          restore-keys: |
+            dd-${{ runner.os }}-${{ hashFiles('ios/project.yml', 'ios/ToroKit/Package.swift', 'ios/ToroKit/Package.resolved') }}-
+            dd-${{ runner.os }}-
+      - name: Generate Xcode project
+        run: xcodegen generate --spec ios/project.yml
+      - name: Build for testing (compile only, no simulator boot)
+        run: |
+          xcodebuild build-for-testing \
+            -project ios/Toro.xcodeproj \
+            -scheme Toro \
+            -derivedDataPath DerivedData \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO
+
+  ui:
+    name: ui (${{ matrix.shard }})
+    if: github.event_name != 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: logger
+            tests: testWorkoutLoggerFlowCapturesScreenshots
+          - shard: runs
+            tests: testRunViewerAndBuilderScreenshots testSimulatedGPXRunCompletesEndToEnd
+          - shard: tabs
+            tests: testCapturesEachTab testFeedbackSheetCapturesScreenshotAndSubmits
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch XcodeGen (pinned binary; brew install takes minutes)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q -o "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          echo "$(dirname "$(find "$RUNNER_TEMP/xcodegen" -name xcodegen -type f | head -1)")" >> "$GITHUB_PATH"
+          xcodegen --version
+      - uses: actions/cache@v4
+        with:
+          path: DerivedData
+          key: dd-${{ runner.os }}-${{ hashFiles('ios/project.yml', 'ios/ToroKit/Package.swift', 'ios/ToroKit/Package.resolved') }}-${{ hashFiles('ios/ToroApp/**', 'ios/ToroKit/**', 'ios/ToroAppTests/**', 'ios/ToroAppUITests/**', 'ios/ToroWidgets/**', 'ios/project.yml') }}
+          restore-keys: |
+            dd-${{ runner.os }}-${{ hashFiles('ios/project.yml', 'ios/ToroKit/Package.swift', 'ios/ToroKit/Package.resolved') }}-
+            dd-${{ runner.os }}-
       - name: Generate Xcode project
         run: xcodegen generate --spec ios/project.yml
       - name: Pick an available iPhone simulator (iOS 18+)
@@ -59,10 +144,16 @@ jobs:
           fi
           echo "id=$SIM_ID" >> "$GITHUB_OUTPUT"
           echo "Using simulator $SIM_ID"
-      - name: Build and test
+      - name: Run UI tests (${{ matrix.shard }})
         run: |
+          ARGS=()
+          for t in ${{ matrix.tests }}; do
+            ARGS+=("-only-testing:ToroAppUITests/ToroAppUITests/$t")
+          done
           xcodebuild test \
             -project ios/Toro.xcodeproj \
             -scheme Toro \
+            -derivedDataPath DerivedData \
             -destination "id=${{ steps.simulator.outputs.id }}" \
+            "${ARGS[@]}" \
             CODE_SIGNING_ALLOWED=NO
