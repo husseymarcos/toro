@@ -1,0 +1,26 @@
+#!/bin/sh
+# Fast staged-file checks mirroring CI (see .github/workflows/ios.yml).
+# Enable once per clone: git config core.hooksPath .githooks
+set -eu
+
+fail=0
+
+staged_swift=$(git diff --cached --name-only --diff-filter=ACM -- 'ios/*.swift' 'ios/**/*.swift' || true)
+if [ -n "$staged_swift" ]; then
+  if echo "$staged_swift" | xargs grep -nE '#[0-9A-Fa-f]{6}\b|Color\(red:|UIColor\(red:' 2>/dev/null; then
+    echo "pre-commit: hard-coded color outside design/generated/ToroTokens.swift — use a Toro token instead." >&2
+    fail=1
+  fi
+fi
+
+staged_go=$(git diff --cached --name-only --diff-filter=ACM -- 'backend/*.go' 'backend/**/*.go' || true)
+if [ -n "$staged_go" ]; then
+  unformatted=$(echo "$staged_go" | xargs gofmt -l 2>/dev/null || true)
+  if [ -n "$unformatted" ]; then
+    echo "pre-commit: gofmt would reformat:" >&2
+    echo "$unformatted" >&2
+    fail=1
+  fi
+fi
+
+exit $fail
