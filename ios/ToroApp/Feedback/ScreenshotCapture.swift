@@ -30,9 +30,9 @@ enum ScreenshotCapture {
     static func captureJPEGData() -> Data? {
         let windows = candidateWindows()
         #if DEBUG
-        print("[ScreenshotCapture] candidates:", windows.map {
+        NSLog("[ScreenshotCapture] candidates: %@", windows.map {
             "\($0.bounds) key=\($0.isKeyWindow) hidden=\($0.isHidden) level=\($0.windowLevel.rawValue)"
-        })
+        } as CVarArg)
         #endif
         for window in windows {
             if let snapshot = window.snapshotView(afterScreenUpdates: true) {
@@ -43,12 +43,12 @@ enum ScreenshotCapture {
                 }
                 if !isBlank(image), let data = jpegData(fitting: image) {
                     #if DEBUG
-                    print("[ScreenshotCapture] snapshotView ok", image.size)
+                    NSLog("[ScreenshotCapture] snapshotView ok %@", "\(image.size)" as CVarArg)
                     #endif
                     return data
                 }
                 #if DEBUG
-                print("[ScreenshotCapture] snapshotView blank/nil", image.size)
+                NSLog("[ScreenshotCapture] snapshotView blank/nil %@", "\(image.size)" as CVarArg)
                 #endif
             }
             for afterScreenUpdates in [true, false] {
@@ -58,9 +58,11 @@ enum ScreenshotCapture {
                         in: window.bounds, afterScreenUpdates: afterScreenUpdates)
                 }
                 #if DEBUG
-                print("[ScreenshotCapture] drawHierarchy(after=\(afterScreenUpdates))",
-                      image.size, "blank=\(isBlank(image))",
-                      "jpeg=\(String(describing: jpegData(fitting: image)?.count))")
+                NSLog("[ScreenshotCapture] drawHierarchy(after=%@) size=%@ blank=%@ jpeg=%@",
+                      "\(afterScreenUpdates)" as CVarArg,
+                      "\(image.size)" as CVarArg,
+                      "\(isBlank(image))" as CVarArg,
+                      "\(String(describing: jpegData(fitting: image)?.count))" as CVarArg)
                 #endif
                 if !isBlank(image), let data = jpegData(fitting: image) {
                     return data
@@ -71,16 +73,17 @@ enum ScreenshotCapture {
                 window.layer.render(in: context.cgContext)
             }
             #if DEBUG
-            print("[ScreenshotCapture] layer.render", image.size,
-                  "blank=\(isBlank(image))",
-                  "jpeg=\(String(describing: jpegData(fitting: image)?.count))")
+            NSLog("[ScreenshotCapture] layer.render size=%@ blank=%@ jpeg=%@",
+                  "\(image.size)" as CVarArg,
+                  "\(isBlank(image))" as CVarArg,
+                  "\(String(describing: jpegData(fitting: image)?.count))" as CVarArg)
             #endif
             if !isBlank(image), let data = jpegData(fitting: image) {
                 return data
             }
         }
         #if DEBUG
-        print("[ScreenshotCapture] giving up -> nil")
+        NSLog("[ScreenshotCapture] giving up -> nil")
         #endif
         return nil
     }
