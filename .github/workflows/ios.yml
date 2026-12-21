@@ -241,21 +241,45 @@ jobs:
           fi
           echo "id=$SIM_ID" >> "$GITHUB_OUTPUT"
           echo "Using simulator $SIM_ID"
+      - name: Build UI tests
+        run: |
+          # Start booting now so the simulator settles while Xcode compiles.
+          xcrun simctl boot "${{ steps.simulator.outputs.id }}"
+          xcodebuild build-for-testing \
+            -project ios/Toro.xcodeproj \
+            -scheme Toro \
+            -derivedDataPath DerivedData \
+            -destination "id=${{ steps.simulator.outputs.id }}" \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="$HOME/Library/Caches/toro-xcode-cas" \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Warm up the simulator
+        timeout-minutes: 8
+        env:
+          SIM_ID: ${{ steps.simulator.outputs.id }}
+        run: |
+          # The first launch on a cold runner can outlast XCUITest's launch
+          # timeout, so take that hit here, before any test is timed.
+          xcrun simctl bootstatus "$SIM_ID" -b
+          APP=DerivedData/Build/Products/Debug-iphonesimulator/ToroApp.app
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
+          xcrun simctl install "$SIM_ID" "$APP"
+          xcrun simctl launch "$SIM_ID" "$BUNDLE_ID" \
+            || { sleep 15; xcrun simctl launch "$SIM_ID" "$BUNDLE_ID"; }
+          sleep 15
+          xcrun simctl terminate "$SIM_ID" "$BUNDLE_ID" || true
       - name: Run UI tests (${{ matrix.shard }})
         run: |
           ARGS=()
           for t in ${{ matrix.tests }}; do
             ARGS+=("-only-testing:ToroAppUITests/ToroAppUITests/$t")
           done
-          xcodebuild test \
+          xcodebuild test-without-building \
             -project ios/Toro.xcodeproj \
             -scheme Toro \
             -derivedDataPath DerivedData \
             -destination "id=${{ steps.simulator.outputs.id }}" \
-            "${ARGS[@]}" \
-            COMPILATION_CACHE_ENABLE_CACHING=YES \
-            COMPILATION_CACHE_CAS_PATH="$HOME/Library/Caches/toro-xcode-cas" \
-            CODE_SIGNING_ALLOWED=NO
+            "${ARGS[@]}"
 
       - name: Enforce time budget
         if: always()
