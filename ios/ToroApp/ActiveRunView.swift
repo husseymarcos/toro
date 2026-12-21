@@ -60,9 +60,11 @@ struct ActiveRunView: View {
             // reading them in the closure always sees the toggle.
             voiceSettings: {
                 let defaults = UserDefaults.standard
-                return VoiceCoachSettings(
+                let settings = VoiceCoachSettings(
                     voiceCuesEnabled: defaults.object(forKey: "voiceCuesEnabled") as? Bool ?? true,
                     splitAnnouncementsEnabled: defaults.object(forKey: "splitAnnouncementsEnabled") as? Bool ?? true)
+                return simulationSamples == nil
+                    ? settings : RunSimulation.voiceSettings(settings)
             }
         ))
     }

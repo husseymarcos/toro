@@ -34,6 +34,9 @@ targets:
       path: ToroApp/Info.plist
       properties:
         CFBundleDisplayName: Toro
+        # Without a launch screen iOS runs the app letterboxed in a
+        # 320x480 compatibility window on every modern iPhone.
+        UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         # Background GPS recording (#41) and spoken coaching cues (#42);

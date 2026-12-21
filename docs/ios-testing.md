@@ -16,7 +16,7 @@ Defined in `.github/workflows/ios.yml`:
 | `pull_request` | `unit` (ToroKit) + `build` (compile-only, no simulator boot) |
 | `push` to `main` | `unit` only (~1 minute) |
 | `merge_group` | `unit` only (fast merge-queue gate) |
-| `schedule` (nightly) | `unit` + `ui` shards (tabs / runs / logger) |
+| `schedule` (nightly) | `unit` + `ui` shards (tabs / runs / logger); skipped when the commit already had a full run |
 | `workflow_dispatch` | `unit` + `ui` shards — run manually to prove a UI fix before the nightly |
 
 Rules that keep it fast:
