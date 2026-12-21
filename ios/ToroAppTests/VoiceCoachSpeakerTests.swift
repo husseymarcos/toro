@@ -36,6 +36,14 @@ final class VoiceCoachSpeakerTests: XCTestCase {
         XCTAssertFalse(speaker.isDuckingSessionActive)
     }
 
+    func testSimulatedRunIsSilentUnlessAskedToSpeak() {
+        let settings = VoiceCoachSettings()
+        XCTAssertFalse(RunSimulation.voiceSettings(
+            settings, arguments: ["--simulate-gpx-run"]).voiceCuesEnabled)
+        XCTAssertTrue(RunSimulation.voiceSettings(
+            settings, arguments: ["--simulate-gpx-run", "--speak-cues"]).voiceCuesEnabled)
+    }
+
     func testSpokenCueActivatesDuckingSessionAndStopRestores() {
         let speaker = VoiceCoachSpeaker()
         speaker.speak(events: [.paceDrift(.onTarget)], steps: steps(),

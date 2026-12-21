@@ -4,8 +4,10 @@ import ToroKit
 /// Simulator GPX run for #45 (`--simulate-gpx-run`, like the demo-run
 /// seed in `ToroApp`): a scripted interval workout plus a GPX track
 /// that follows it, so the full active-run flow — engine steps,
-/// voice cues, Live Activity, finish, RPE/shoe save — can run end to
-/// end in the simulator with no GPS hardware.
+/// Live Activity, finish, RPE/shoe save — can run end to end in the
+/// simulator with no GPS hardware. Voice cues are silent unless
+/// `--speak-cues` is also passed: the simulator plays them, and ducks
+/// other audio, through the Mac's own speakers.
 ///
 /// The runner holds the mid-range pace of every step: warmup 60 s at
 /// 310 sec/km, two 400 m intervals at 250 sec/km with 30 s recoveries
@@ -15,6 +17,16 @@ enum RunSimulation {
     struct Scenario {
         var workout: WorkoutDTO
         var samples: [RunSample]
+    }
+
+    static func voiceSettings(
+        _ settings: VoiceCoachSettings,
+        arguments: [String] = ProcessInfo.processInfo.arguments
+    ) -> VoiceCoachSettings {
+        guard !arguments.contains("--speak-cues") else { return settings }
+        var silent = settings
+        silent.voiceCuesEnabled = false
+        return silent
     }
 
     static func make(start: Date = Date()) -> Scenario? {
