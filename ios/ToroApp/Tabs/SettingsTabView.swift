@@ -6,6 +6,7 @@ import ToroKit
 struct SettingsTabView: View {
     @EnvironmentObject private var settingsStore: ServerSettingsStore
     @Environment(SyncEngine.self) private var syncEngine
+    @Environment(HealthKitHealthStore.self) private var healthKitStore
     @State private var showingServerSettings = false
     // Shake-to-feedback (#53); same key ContentView observes.
     @AppStorage("feedback.shakeEnabled") private var shakeToFeedback = true
@@ -14,6 +15,11 @@ struct SettingsTabView: View {
         WorkoutLogging.formatWeightKg(PlateCalculator.defaultBarKg)
     @AppStorage(PlateCalculator.inventoryStorageKey) private var inventoryText =
         PlateCalculator.defaultInventoryText
+    // Apple Health toggles (#63); the same keys the readiness
+    // card, logger, and run save read. Off until the user opts in:
+    // turning one on is the moment HealthKit asks permission.
+    @AppStorage("health.exportEnabled") private var healthExportEnabled = false
+    @AppStorage("health.importEnabled") private var healthImportEnabled = false
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -110,6 +116,50 @@ struct SettingsTabView: View {
                         .accessibilityIdentifier("settings-plates-reset")
                     }
                 }
+
+                ToroCard {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Apple Health")
+                            .font(.toroHeading())
+                            .foregroundStyle(Color.fg)
+                        Toggle(
+                            "Export workouts to Apple Health",
+                            isOn: $healthExportEnabled)
+                            .font(.toroBody())
+                            .foregroundStyle(Color.fg)
+                            .tint(Color.accent)
+                            .accessibilityIdentifier("settings-health-export-toggle")
+                        Text("Finished lifts and runs are written to Apple Health, each once — the Toro workout id stops duplicates on re-export.")
+                            .font(.toroCaption())
+                            .foregroundStyle(Color.muted)
+                        Toggle(
+                            "Import from Apple Health",
+                            isOn: $healthImportEnabled)
+                            .font(.toroBody())
+                            .foregroundStyle(Color.fg)
+                            .tint(Color.accent)
+                            .accessibilityIdentifier("settings-health-import-toggle")
+                        Text("Sleep and bodyweight pre-fill the readiness check-in, and a run picks up its average heart rate from the same window when Health has samples.")
+                            .font(.toroCaption())
+                            .foregroundStyle(Color.muted)
+                    }
+                    .onChange(of: healthExportEnabled) { _, enabled in
+                        if enabled {
+                            Task {
+                                try? await healthKitStore.requestAuthorization(
+                                    .shareWorkouts)
+                            }
+                        }
+                    }
+                    .onChange(of: healthImportEnabled) { _, enabled in
+                        if enabled {
+                            Task {
+                                try? await healthKitStore.requestAuthorization(
+                                    [.readiness, .readHeartRate])
+                            }
+                        }
+                    }
+                }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -171,6 +221,7 @@ private struct SettingsRow: View {
             container: try! ToroSchema.makeContainer(inMemory: true),
             apiProvider: { nil }
         ))
+        .environment(HealthKitHealthStore())
         .environment(FeedbackContext())
         .environment(\.colorScheme, .dark)
 }

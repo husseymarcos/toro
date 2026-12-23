@@ -14,6 +14,8 @@ struct WorkoutLoggerView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    @Environment(HealthKitHealthStore.self) private var healthKitStore
+    @AppStorage("health.exportEnabled") private var healthExportEnabled = false
     @Query private var workouts: [Workout]
     @Query private var allWorkouts: [Workout]
     @Query(sort: \Exercise.name) private var exercises: [Exercise]
@@ -34,6 +36,12 @@ struct WorkoutLoggerView: View {
     @State private var restTriggerSetID: UUID?
     @State private var restController = RestTimerController()
     @State private var restAlerts = RestTimerAlerts()
+    /// One-shot guard for the finish action: set only after a
+    /// successful finish, so a repeated Finish tap cannot enqueue
+    /// a second Apple Health export task racing the first on the
+    /// de-duplication lookup (#63). A failed local finish leaves
+    /// it false and stays retryable.
+    @State private var didFinish = false
 
     init(workoutId: UUID, logger: WorkoutLogger) {
         self.workoutId = workoutId
@@ -403,10 +411,25 @@ struct WorkoutLoggerView: View {
     // MARK: - Actions
 
     private func finish(_ workout: Workout) {
+        guard !didFinish else { return }
         endRest()
         do {
             let finished = try logger.finishWorkout(workout, in: modelContext)
+            didFinish = true
             finishedWorkoutId = finished.id
+            // Apple Health export (#63) is a best-effort mirror of
+            // the already-saved workout: it runs after the local
+            // save, never blocks the finish (the summary shows at
+            // once), and its failures (no grant, Health
+            // unavailable) stay silent here.
+            if let export = HealthKitSync.makeExport(
+                workout: finished.dto, telemetry: nil) {
+                Task {
+                    _ = try? await HealthKitSync.export(
+                        export, store: healthKitStore,
+                        enabled: healthExportEnabled)
+                }
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -856,6 +879,7 @@ private struct RestTimerBar: View {
     return WorkoutLoggerView(workoutId: workout.id, logger: logger)
         .environment(FeedbackContext())
         .environment(SyncEngine(container: container, apiProvider: { nil }))
+        .environment(HealthKitHealthStore())
         .environment(\.colorScheme, .dark)
         .modelContainer(container)
 }

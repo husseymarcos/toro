@@ -50,10 +50,21 @@ targets:
           - com.example.toro.sync
         NSLocationWhenInUseUsageDescription: Toro uses your location to record runs, even with the phone in your pocket.
         NSLocationAlwaysAndWhenInUseUsageDescription: Toro records runs in the background so a pocket run keeps tracking when the screen is locked.
+        # Apple Health sync (#63): share = reading sleep, bodyweight,
+        # and heart rate for readiness/run averages; update = writing
+        # completed workouts (with run routes) back to Health.
+        NSHealthShareUsageDescription: Toro reads sleep, bodyweight, and heart rate from Apple Health to pre-fill your readiness check-in and run summaries.
+        NSHealthUpdateUsageDescription: Toro saves your completed workouts to Apple Health so they sit alongside your other training data.
         # Live Activities (rest timer, pocket-run lock screen) land in later tickets.
         NSSupportsLiveActivities: true
     entitlements:
       path: ToroApp/ToroApp.entitlements
+      # XcodeGen regenerates this file from these properties on
+      # every generate — a hand-written entitlements file gets
+      # overwritten empty. HealthKit (#63) needs the key present
+      # or authorization silently fails.
+      properties:
+        com.apple.developer.healthkit: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(TORO_APP_BUNDLE_ID)

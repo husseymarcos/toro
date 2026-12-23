@@ -67,6 +67,9 @@ final class RunRecorder: NSObject, ObservableObject {
     private var startedAt: Date?
     private var pausedAt: Date?
     private var pausedDurationSeconds: TimeInterval = 0
+    /// Exact pause spans at the pause()/resume() instants, closed
+    /// at stop() if the run ends while paused (#63 pause events).
+    private var pauseIntervals: [HealthTimeInterval] = []
     private var finishedRun: RecordedRun?
 
     var currentDistanceMeters: Double {
@@ -127,7 +130,9 @@ final class RunRecorder: NSObject, ObservableObject {
 
     func resume() {
         guard state == .paused, let pausedAt else { return }
-        pausedDurationSeconds += Date().timeIntervalSince(pausedAt)
+        let now = Date()
+        pausedDurationSeconds += now.timeIntervalSince(pausedAt)
+        pauseIntervals.append(HealthTimeInterval(start: pausedAt, end: now))
         self.pausedAt = nil
         filter.reset()
         needsSegmentStart = true
@@ -141,7 +146,9 @@ final class RunRecorder: NSObject, ObservableObject {
     func stop() -> RecordedRun {
         if let finishedRun { return finishedRun }
         if let pausedAt {
-            pausedDurationSeconds += Date().timeIntervalSince(pausedAt)
+            let now = Date()
+            pausedDurationSeconds += now.timeIntervalSince(pausedAt)
+            pauseIntervals.append(HealthTimeInterval(start: pausedAt, end: now))
             self.pausedAt = nil
         }
         state = .finished
@@ -151,7 +158,8 @@ final class RunRecorder: NSObject, ObservableObject {
             samples: samples,
             startedAt: startedAt ?? Date(),
             endedAt: Date(),
-            pausedDurationSeconds: pausedDurationSeconds
+            pausedDurationSeconds: pausedDurationSeconds,
+            pauses: pauseIntervals
         )
         finishedRun = run
         continuation.finish()
