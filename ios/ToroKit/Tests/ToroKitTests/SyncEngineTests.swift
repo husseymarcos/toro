@@ -525,4 +525,99 @@ final class SyncEngineTests: XCTestCase {
         XCTAssertEqual(try fresh.fetch(FetchDescriptor<WorkoutExercise>()).count, 0)
         XCTAssertEqual(try fresh.fetch(FetchDescriptor<WorkoutSet>()).count, 0)
     }
+
+    // MARK: - Post-workout summary refresh (#38)
+
+    private func liftDTO(id: UUID, at time: Date) -> WorkoutDTO {
+        WorkoutDTO(
+            id: id, discipline: .lift, title: "Lift", status: .completed,
+            startedAt: time, endedAt: time.addingTimeInterval(3600),
+            durationSec: 3600,
+            createdAt: time, updatedAt: time, clientUpdatedAt: time)
+    }
+
+    private func insertWorkout(_ dto: WorkoutDTO, into container: ModelContainer) throws {
+        let context = ModelContext(container)
+        context.insert(Workout(dto: dto))
+        try context.save()
+    }
+
+    /// A summary fetched while the finish is still queued would 404
+    /// or come back stale, so the refresh syncs first and fetches
+    /// only once the workout write is acknowledged.
+    func testRefreshedWorkoutSummaryPushesBeforeFetching() async throws {
+        let container = try makeContainer()
+        let api = FakeToroAPI()
+        let workoutId = UUID()
+        let dto = liftDTO(id: workoutId, at: t0)
+        try insertWorkout(dto, into: container)
+        api.summaryResponse = WorkoutSummaryDTO(
+            workoutId: workoutId, discipline: .lift, title: "Lift",
+            totalVolumeKg: 500, muscleGroupVolume: [], muscleSets: [:],
+            personalRecords: [], estimatedOneRm: [], e1rm: [:],
+            weekMuscleSets: [:])
+        let engine = makeEngine(
+            container: container, api: api,
+            connectivity: FakeConnectivity(online: true), clock: FakeClock(t0))
+        try engine.enqueue(dto)
+
+        let summary = await engine.refreshedWorkoutSummary(workoutId: workoutId)
+
+        XCTAssertEqual(summary?.totalVolumeKg, 500)
+        XCTAssertEqual(api.summaryCalls, [workoutId])
+        let order = api.callOrder
+        let pushed = try XCTUnwrap(order.firstIndex(of: "upsert:workouts"))
+        let fetched = try XCTUnwrap(order.firstIndex(of: "summary"))
+        XCTAssertLessThan(pushed, fetched)
+        XCTAssertFalse(engine.hasPendingChange(for: workoutId))
+    }
+
+    /// Offline, the refresh stays local: nothing is fetched while
+    /// the finished workout is still queued.
+    func testRefreshedWorkoutSummaryStaysPendingWhileOffline() async throws {
+        let container = try makeContainer()
+        let api = FakeToroAPI()
+        let workoutId = UUID()
+        let dto = liftDTO(id: workoutId, at: t0)
+        try insertWorkout(dto, into: container)
+        api.summaryResponse = WorkoutSummaryDTO(
+            workoutId: workoutId, discipline: .lift, title: "Lift")
+        let engine = makeEngine(
+            container: container, api: api,
+            connectivity: FakeConnectivity(online: false), clock: FakeClock(t0))
+        try engine.enqueue(dto)
+
+        let summary = await engine.refreshedWorkoutSummary(workoutId: workoutId)
+
+        XCTAssertNil(summary)
+        XCTAssertTrue(api.summaryCalls.isEmpty)
+        XCTAssertTrue(engine.hasPendingChange(for: workoutId))
+    }
+
+    /// A workout queued before a custom exercise it references must
+    /// not push first: the server validates the aggregate's exercise
+    /// references and would reject the workout write.
+    func testPushOrdersExercisesBeforeWorkouts() async throws {
+        let container = try makeContainer()
+        let api = FakeToroAPI()
+        let engine = makeEngine(
+            container: container, api: api,
+            connectivity: FakeConnectivity(online: true), clock: FakeClock(t0))
+
+        let workoutId = UUID()
+        let workout = liftDTO(id: workoutId, at: t0)
+        try insertWorkout(workout, into: container)
+        try engine.enqueue(workout)
+
+        let exercise = exerciseDTO(name: "Home Row", at: t0)
+        try insert(Exercise(dto: exercise), into: container)
+        try engine.enqueue(exercise)
+
+        await engine.syncNow()
+
+        let order = api.callOrder
+        let exercisePush = try XCTUnwrap(order.firstIndex(of: "upsert:exercises"))
+        let workoutPush = try XCTUnwrap(order.firstIndex(of: "upsert:workouts"))
+        XCTAssertLessThan(exercisePush, workoutPush)
+    }
 }

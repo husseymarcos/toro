@@ -20,6 +20,10 @@ struct WorkoutLoggerView: View {
     @State private var showingPicker = false
     @State private var showingDiscardConfirm = false
     @State private var errorMessage: String?
+    /// Set when the workout finishes (#38): the post-workout
+    /// summary replaces the logger (no back path to editable sets
+    /// or a second Finish); its Done dismisses the whole cover.
+    @State private var finishedWorkoutId: UUID?
 
     init(workoutId: UUID, logger: WorkoutLogger) {
         self.workoutId = workoutId
@@ -41,7 +45,11 @@ struct WorkoutLoggerView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let workout {
+                if let finishedWorkoutId {
+                    WorkoutSummaryView(workoutID: finishedWorkoutId) {
+                        dismiss()
+                    }
+                } else if let workout {
                     loggerContent(workout)
                 } else {
                     ToroEmptyState(
@@ -56,10 +64,12 @@ struct WorkoutLoggerView: View {
             .navigationTitle(workout?.title ?? "Workout")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Close") { dismiss() }
+                if finishedWorkoutId == nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Close") { dismiss() }
+                    }
                 }
-                if workout != nil {
+                if workout != nil, finishedWorkoutId == nil {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         // In the nav bar (not the scroll content) so it
                         // is always reachable one-handed, even on short
@@ -256,8 +266,8 @@ struct WorkoutLoggerView: View {
 
     private func finish(_ workout: Workout) {
         do {
-            _ = try logger.finishWorkout(workout, in: modelContext)
-            dismiss()
+            let finished = try logger.finishWorkout(workout, in: modelContext)
+            finishedWorkoutId = finished.id
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -565,6 +575,8 @@ private struct SetRowView: View {
     _ = try! logger.addExercise(exercise, to: workout, in: context) // swiftlint:disable:this force_try
 
     return WorkoutLoggerView(workoutId: workout.id, logger: logger)
+        .environment(FeedbackContext())
+        .environment(SyncEngine(container: container, apiProvider: { nil }))
         .environment(\.colorScheme, .dark)
         .modelContainer(container)
 }

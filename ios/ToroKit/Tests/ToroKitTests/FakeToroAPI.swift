@@ -21,6 +21,7 @@ final class FakeToroAPI: ToroAPI, @unchecked Sendable {
     private var recordedDeletes: [RecordedCall] = []
     private var recordedChanges: [(path: String, since: Date?)] = []
     private var recordedScreenshots: [UUID] = []
+    private var recordedSummaries: [UUID] = []
     private var recordedOrder: [String] = []
     /// Server truth: resourcePath -> row id -> encoded DTO.
     private var store: [String: [UUID: Data]] = [:]
@@ -32,6 +33,8 @@ final class FakeToroAPI: ToroAPI, @unchecked Sendable {
     var screenshotErrors: [ToroAPIError] = []
     /// Failure thrown by `changes` for one resource path.
     var changesError: (path: String, error: ToroAPIError)?
+    /// Summary returned by `workoutSummary`; nil throws like a 404.
+    var summaryResponse: WorkoutSummaryDTO?
 
     var upserts: [RecordedCall] {
         lock.lock()
@@ -50,6 +53,13 @@ final class FakeToroAPI: ToroAPI, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return recordedScreenshots
+    }
+
+    /// Workout ids whose summary was fetched, in order.
+    var summaryCalls: [UUID] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recordedSummaries
     }
 
     /// Cross-operation call order (`upsert:<path>`, `screenshot`),
@@ -229,8 +239,17 @@ final class FakeToroAPI: ToroAPI, @unchecked Sendable {
         throw ToroAPIError.invalidResponse
     }
 
+    private func recordSummaryCall(_ id: UUID) {
+        lock.lock()
+        recordedSummaries.append(id)
+        recordedOrder.append("summary")
+        lock.unlock()
+    }
+
     func workoutSummary(workoutId: UUID) async throws -> WorkoutSummaryDTO {
-        throw ToroAPIError.invalidResponse
+        recordSummaryCall(workoutId)
+        guard let summaryResponse else { throw ToroAPIError.notFound }
+        return summaryResponse
     }
 
     func testConnection() async throws -> HealthStatusDTO {
