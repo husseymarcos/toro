@@ -173,6 +173,14 @@ struct WorkoutLoggerView: View {
             exerciseId: workoutExercise.exerciseId,
             excludingWorkoutId: workout.id,
             workouts: allWorkouts.map { $0.dto })
+        // Progression target from cached history (#37): pure
+        // on-device computation, so it works in airplane mode.
+        let suggestion = WorkoutLogging.progressionSuggestion(
+            exerciseId: workoutExercise.exerciseId,
+            excludingWorkoutId: workout.id,
+            currentExercise: workoutExercise.dto,
+            equipment: exercise?.equipment,
+            workouts: allWorkouts.map { $0.dto })
         let sets = (workoutExercise.workoutSets ?? [])
             .filter { $0.deletedAt == nil }
             .sorted { $0.setIndex < $1.setIndex }
@@ -184,8 +192,7 @@ struct WorkoutLoggerView: View {
                             .font(.toroHeading())
                             .foregroundStyle(Color.fg)
                         Text(headerCaption(
-                            exercise: workoutExercise, libraryExercise: exercise,
-                            previous: previous))
+                            exercise: workoutExercise, libraryExercise: exercise))
                         .font(.toroCaption())
                         .foregroundStyle(Color.muted)
                     }
@@ -206,9 +213,8 @@ struct WorkoutLoggerView: View {
                         set: set,
                         previous: previous.first { $0.setIndex == set.setIndex },
                         targetSummary: WorkoutLogging.targetSummary(
-                            exercise: workoutExercise.dto,
-                            previousWeightKg: previous
-                                .first { $0.setIndex == set.setIndex }?.weightKg),
+                            suggestion: suggestion),
+                        targetReason: suggestion.reason,
                         logger: logger,
                         onError: { errorMessage = $0 })
                 }
@@ -233,24 +239,17 @@ struct WorkoutLoggerView: View {
         }
     }
 
+    // Header carries only the set count (or muscle fallback); the
+    // per-set Target cells below show the progression suggestion,
+    // so the two never contradict each other.
     private func headerCaption(
         exercise workoutExercise: WorkoutExercise,
-        libraryExercise: Exercise?, previous: [PreviousSet]
+        libraryExercise: Exercise?
     ) -> String {
-        var parts: [String] = []
         if let targetSets = workoutExercise.targetSets {
-            parts.append("\(targetSets) sets")
+            return "\(targetSets) sets"
         }
-        let target = WorkoutLogging.targetSummary(
-            exercise: workoutExercise.dto,
-            previousWeightKg: previous.first?.weightKg)
-        if target != "—" {
-            parts.append(target)
-        }
-        if parts.isEmpty, let libraryExercise {
-            parts.append(libraryExercise.primaryMuscle)
-        }
-        return parts.isEmpty ? "Working sets" : parts.joined(separator: " · ")
+        return libraryExercise?.primaryMuscle ?? "Working sets"
     }
 
     // MARK: - Actions
@@ -298,10 +297,12 @@ private struct SetRowView: View {
     var set: WorkoutSet
     var previous: PreviousSet?
     var targetSummary: String
+    var targetReason: String?
     var logger: WorkoutLogger
     var onError: (String) -> Void
 
     @Environment(\.modelContext) private var modelContext
+    @State private var showingTargetReason = false
     @State private var weightText: String
     @State private var repsText: String
     @State private var rirText: String
@@ -313,11 +314,13 @@ private struct SetRowView: View {
 
     init(
         set: WorkoutSet, previous: PreviousSet?, targetSummary: String,
+        targetReason: String? = nil,
         logger: WorkoutLogger, onError: @escaping (String) -> Void
     ) {
         self.set = set
         self.previous = previous
         self.targetSummary = targetSummary
+        self.targetReason = targetReason
         self.logger = logger
         self.onError = onError
         _weightText = State(initialValue: set.weightKg.map(WorkoutLogging.formatWeightKg) ?? "")
@@ -366,7 +369,16 @@ private struct SetRowView: View {
                     label: "Previous",
                     value: WorkoutLogging.previousSummary(
                         weightKg: previous?.weightKg, reps: previous?.reps))
-                hintCell(label: "Target", value: targetSummary)
+                if targetReason != nil {
+                    Button {
+                        showingTargetReason = true
+                    } label: {
+                        hintCell(label: "Target", value: targetSummary)
+                    }
+                    .accessibilityHint("Shows why this target was suggested")
+                } else {
+                    hintCell(label: "Target", value: targetSummary)
+                }
             }
 
             HStack(spacing: 8) {
@@ -385,6 +397,11 @@ private struct SetRowView: View {
         .background(
             isDone ? Color.raised : Color.clear,
             in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .alert("Target", isPresented: $showingTargetReason) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(targetReason ?? "")
+        }
         .onChange(of: weightText) { _, newValue in commitWeight(newValue) }
         .onChange(of: repsText) { _, newValue in commitReps(newValue) }
         .onChange(of: rirText) { _, newValue in commitRIR(newValue) }
