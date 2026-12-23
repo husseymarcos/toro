@@ -24,6 +24,16 @@ struct WorkoutLoggerView: View {
     /// summary replaces the logger (no back path to editable sets
     /// or a second Finish); its Done dismisses the whole cover.
     @State private var finishedWorkoutId: UUID?
+    /// Running rest (#36): the end-date timer mirrored into state
+    /// for the rest bar, its Live Activity controller, the next-set
+    /// label shown in both, and the one-shot alert tracker.
+    @State private var restTimer: RestTimer?
+    @State private var restNextLabel = ""
+    /// Set whose completion started the current rest; only undoing
+    /// that set ends it (undoing any other set leaves it running).
+    @State private var restTriggerSetID: UUID?
+    @State private var restController = RestTimerController()
+    @State private var restAlerts = RestTimerAlerts()
 
     init(workoutId: UUID, logger: WorkoutLogger) {
         self.workoutId = workoutId
@@ -66,7 +76,10 @@ struct WorkoutLoggerView: View {
             .toolbar {
                 if finishedWorkoutId == nil {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Close") { dismiss() }
+                        Button("Close") {
+                            endRest()
+                            dismiss()
+                        }
                     }
                 }
                 if workout != nil, finishedWorkoutId == nil {
@@ -167,8 +180,18 @@ struct WorkoutLoggerView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) {
-            ToroPrimaryButton(title: "Finish workout") {
-                finish(workout)
+            VStack(spacing: 12) {
+                if let restTimer {
+                    RestTimerBar(
+                        timer: restTimer,
+                        nextSetLabel: restNextLabel,
+                        onAdjust: { delta in adjustRest(by: delta) },
+                        onSkip: { endRest() },
+                        onTick: { date in evaluateRestAlerts(at: date) })
+                }
+                ToroPrimaryButton(title: "Finish workout") {
+                    finish(workout)
+                }
             }
             .padding(16)
             .background(Color.canvas)
@@ -226,7 +249,11 @@ struct WorkoutLoggerView: View {
                             suggestion: suggestion),
                         targetReason: suggestion.reason,
                         logger: logger,
-                        onError: { errorMessage = $0 })
+                        onError: { errorMessage = $0 },
+                        onCompletionChange: { completedSet, isDone in
+                            handleSetCompletion(
+                                completedSet, isDone: isDone, in: workout)
+                        })
                 }
 
                 Button {
@@ -262,9 +289,121 @@ struct WorkoutLoggerView: View {
         return libraryExercise?.primaryMuscle ?? "Working sets"
     }
 
+    // MARK: - Rest timer (#36)
+
+    /// A working set marked done starts the rest countdown (from the
+    /// exercise's `rest_sec`, 90 s when unset, none when zero);
+    /// unmarking it ends the rest. Other set types never start one.
+    private func handleSetCompletion(
+        _ set: WorkoutSet, isDone: Bool, in workout: Workout
+    ) {
+        if !isDone {
+            // Only undoing the triggering set ends the rest — even
+            // if its type was changed after completing it.
+            if set.id == restTriggerSetID {
+                endRest()
+            }
+            return
+        }
+        guard set.setType == .working else { return }
+        startRest(after: set, in: workout)
+    }
+
+    private func startRest(after set: WorkoutSet, in workout: Workout) {
+        guard let workoutExercise = set.workoutExercise,
+              let timer = RestTimer.start(
+                restSec: workoutExercise.restSec, at: Date())
+        else {
+            endRest()
+            return
+        }
+        let exerciseName = exerciseNameById[workoutExercise.exerciseId]?.name
+            ?? "Exercise"
+        let label = nextSetLabel(after: set, in: workout)
+        restTimer = timer
+        restNextLabel = label
+        restTriggerSetID = set.id
+        restAlerts.reset()
+        // Synchronous local apply: no suspended handler can race a
+        // later Skip/adjust (see RestTimerController).
+        restController.startImmediately(
+            timer: timer, workoutID: workout.id,
+            exerciseName: exerciseName, nextSetLabel: label)
+    }
+
+    /// Ends the rest: clears the bar and the Live Activity (skip,
+    /// unmark, finish, discard, close). Idempotent.
+    private func endRest() {
+        restTimer = nil
+        restNextLabel = ""
+        restTriggerSetID = nil
+        restAlerts.reset()
+        restController.finishImmediately()
+    }
+
+    private func adjustRest(by delta: TimeInterval) {
+        // Synchronous local apply, mirroring the controller's timer:
+        // a Skip right after cannot be undone by a resumed handler.
+        // No alert-tracker reset: it re-arms the 10 s warning itself
+        // above the threshold, and keeping the completion flag spent
+        // prevents a replayed haptic when adjusting an expired rest.
+        restTimer = restController.adjustImmediately(by: delta)
+    }
+
+    /// Fires the 10 s / zero haptics once per crossing, driven by
+    /// the rest bar's tick. Remaining derives from `endsAt`, so a
+    /// crossing missed while backgrounded fires on return.
+    private func evaluateRestAlerts(at date: Date) {
+        guard let restTimer else { return }
+        let fired = restAlerts.alerts(for: restTimer, at: date)
+        if !fired.isEmpty {
+            RestTimerHaptics.fire(fired)
+        }
+    }
+
+    /// "Set 2" for the next incomplete set of this exercise, else
+    /// the next exercise's first incomplete set, else finishing.
+    private func nextSetLabel(after set: WorkoutSet, in workout: Workout) -> String {
+        guard let workoutExercise = set.workoutExercise else { return "Next set" }
+        func incompleteSets(of exercise: WorkoutExercise) -> [WorkoutSet] {
+            (exercise.workoutSets ?? [])
+                .filter { $0.deletedAt == nil && $0.completedAt == nil }
+                .sorted { $0.setIndex < $1.setIndex }
+        }
+        if let next = incompleteSets(of: workoutExercise)
+            .first(where: { $0.setIndex > set.setIndex }) {
+            return "Set \(next.setIndex + 1)"
+        }
+        let ordered = (workout.workoutExercises ?? [])
+            .filter { $0.deletedAt == nil }
+            .sorted { $0.orderIndex < $1.orderIndex }
+        for candidate in ordered
+        where candidate.orderIndex > workoutExercise.orderIndex {
+            if let first = incompleteSets(of: candidate).first {
+                let name = exerciseNameById[candidate.exerciseId]?.name
+                    ?? "Next exercise"
+                return "\(name) · Set \(first.setIndex + 1)"
+            }
+        }
+        // Completing sets out of order: earlier sets may still be
+        // pending after the forward scan finds nothing.
+        for candidate in ordered {
+            if let first = incompleteSets(of: candidate).first {
+                if candidate.id == workoutExercise.id {
+                    return "Set \(first.setIndex + 1)"
+                }
+                let name = exerciseNameById[candidate.exerciseId]?.name
+                    ?? "Next exercise"
+                return "\(name) · Set \(first.setIndex + 1)"
+            }
+        }
+        return "Finish workout"
+    }
+
     // MARK: - Actions
 
     private func finish(_ workout: Workout) {
+        endRest()
         do {
             let finished = try logger.finishWorkout(workout, in: modelContext)
             finishedWorkoutId = finished.id
@@ -275,6 +414,7 @@ struct WorkoutLoggerView: View {
 
     private func discard() {
         guard let workout else { return }
+        endRest()
         do {
             try logger.discardWorkout(workout, in: modelContext)
             dismiss()
@@ -310,6 +450,9 @@ private struct SetRowView: View {
     var targetReason: String?
     var logger: WorkoutLogger
     var onError: (String) -> Void
+    /// Reports a successful done toggle (set, isDone) so the parent
+    /// logger can start/end the rest timer (#36).
+    var onCompletionChange: (WorkoutSet, Bool) -> Void
 
     @Environment(\.modelContext) private var modelContext
     @State private var showingTargetReason = false
@@ -326,7 +469,8 @@ private struct SetRowView: View {
     init(
         set: WorkoutSet, previous: PreviousSet?, targetSummary: String,
         targetReason: String? = nil,
-        logger: WorkoutLogger, onError: @escaping (String) -> Void
+        logger: WorkoutLogger, onError: @escaping (String) -> Void,
+        onCompletionChange: @escaping (WorkoutSet, Bool) -> Void
     ) {
         self.set = set
         self.previous = previous
@@ -334,6 +478,7 @@ private struct SetRowView: View {
         self.targetReason = targetReason
         self.logger = logger
         self.onError = onError
+        self.onCompletionChange = onCompletionChange
         _weightText = State(initialValue: set.weightKg.map(WorkoutLogging.formatWeightKg) ?? "")
         _repsText = State(initialValue: set.reps.map(String.init) ?? "")
         _rirText = State(initialValue: set.rir.map(WorkoutLogging.formatRIR) ?? "")
@@ -364,7 +509,10 @@ private struct SetRowView: View {
                 .accessibilityLabel("Remove set \(set.setIndex + 1)")
 
                 Button {
-                    perform { try logger.toggleDone(set, in: modelContext) }
+                    perform {
+                        try logger.toggleDone(set, in: modelContext)
+                        onCompletionChange(set, set.completedAt != nil)
+                    }
                 } label: {
                     Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 28, weight: .medium))
@@ -572,6 +720,100 @@ private struct SetRowView: View {
             try action()
         } catch {
             onError(error.localizedDescription)
+        }
+    }
+}
+
+/// In-app rest bar (#36): big remaining numeral, ±15 s adjusts, and
+/// skip/done. Remaining derives from the timer's `endsAt` on a
+/// half-second TimelineView tick (no tick counting), and each tick
+/// reports its date up so the parent can fire the 10 s/zero haptics.
+private struct RestTimerBar: View {
+    var timer: RestTimer
+    var nextSetLabel: String
+    var onAdjust: (TimeInterval) -> Void
+    var onSkip: () -> Void
+    var onTick: (Date) -> Void
+
+    var body: some View {
+        TimelineView(.periodic(from: timer.startedAt, by: 0.5)) { timeline in
+            let remaining = timer.remaining(at: timeline.date)
+            let expired = remaining <= 0
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(timer.remainingText(at: timeline.date))
+                        .font(.toroNumeral())
+                        .monospacedDigit()
+                        .foregroundStyle(Color.accent)
+                        .accessibilityIdentifier("rest-timer-remaining")
+                    Text(expired ? "Rest complete" : "to go")
+                        .font(.toroCaption())
+                        .foregroundStyle(Color.muted)
+                    Spacer()
+                    Text("Next · \(nextSetLabel)")
+                        .font(.toroCaption())
+                        .foregroundStyle(Color.muted)
+                        .lineLimit(1)
+                }
+
+                HStack(spacing: 8) {
+                    Button {
+                        onAdjust(-RestTimer.adjustStep)
+                    } label: {
+                        Text("−15s")
+                            .font(.toroBody())
+                            .foregroundStyle(Color.fg)
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: 44)
+                            .background(Color.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(Color.line, lineWidth: 1)
+                            }
+                    }
+                    .accessibilityLabel("Subtract 15 seconds of rest")
+                    .accessibilityIdentifier("rest-timer-minus-15-button")
+
+                    Button {
+                        onAdjust(RestTimer.adjustStep)
+                    } label: {
+                        Text("+15s")
+                            .font(.toroBody())
+                            .foregroundStyle(Color.fg)
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: 44)
+                            .background(Color.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(Color.line, lineWidth: 1)
+                            }
+                    }
+                    .accessibilityLabel("Add 15 seconds of rest")
+                    .accessibilityIdentifier("rest-timer-plus-15-button")
+
+                    Button {
+                        onSkip()
+                    } label: {
+                        Text(expired ? "Done" : "Skip")
+                            .font(.toroBody())
+                            .foregroundStyle(Color.accentFg)
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: 44)
+                            .background(Color.accent, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .accessibilityLabel(expired ? "Dismiss finished rest timer" : "Skip rest timer")
+                    .accessibilityIdentifier("rest-timer-skip-button")
+                }
+            }
+            .padding(12)
+            .background(Color.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.line, lineWidth: 1)
+            }
+            .onChange(of: timeline.date) { _, date in
+                onTick(date)
+            }
         }
     }
 }
