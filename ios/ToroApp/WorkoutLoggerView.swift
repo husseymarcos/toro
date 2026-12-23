@@ -42,6 +42,9 @@ struct WorkoutLoggerView: View {
     /// de-duplication lookup (#63). A failed local finish leaves
     /// it false and stays retryable.
     @State private var didFinish = false
+    @State private var swappingExerciseId: UUID?
+    @State private var notesText: String?
+    @FocusState private var notesFocused: Bool
 
     init(workoutId: UUID, logger: WorkoutLogger) {
         self.workoutId = workoutId
@@ -86,7 +89,7 @@ struct WorkoutLoggerView: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Close") {
                             endRest()
-                            dismiss()
+                            closeLogger()
                         }
                     }
                 }
@@ -141,7 +144,22 @@ struct WorkoutLoggerView: View {
                     }
                 }
             }
+            .navigationDestination(isPresented: swapBinding) {
+                if let workout,
+                   let target = (workout.workoutExercises ?? [])
+                       .first(where: { $0.id == swappingExerciseId }) {
+                    ExerciseSwapView(workoutExercise: target, logger: logger) {
+                        swappingExerciseId = nil
+                    }
+                }
+            }
         }
+    }
+
+    private var swapBinding: Binding<Bool> {
+        Binding(
+            get: { swappingExerciseId != nil },
+            set: { if !$0 { swappingExerciseId = nil } })
     }
 
     private var errorAlertBinding: Binding<Bool> {
@@ -174,9 +192,18 @@ struct WorkoutLoggerView: View {
                     )
                 }
 
-                ForEach(orderedExercises) { workoutExercise in
-                    exerciseSection(workoutExercise, in: workout)
+                ForEach(
+                    Array(renderingUnits(in: workout).enumerated()),
+                    id: \.offset) { _, unit in
+                    switch unit {
+                    case .single(let workoutExercise):
+                        exerciseSection(workoutExercise, in: workout)
+                    case .superset(let members):
+                        supersetSection(members, in: workout)
+                    }
                 }
+
+                notesSection(workout)
 
                 Text("Saves on this phone first; syncs when you are back online.")
                     .font(.toroCaption())
@@ -238,15 +265,20 @@ struct WorkoutLoggerView: View {
                         .foregroundStyle(Color.muted)
                     }
                     Spacer()
-                    Button(role: .destructive) {
-                        perform { try logger.removeExercise(workoutExercise, in: modelContext) }
-                    } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 16, weight: .medium))
-                            .frame(width: 44, height: 44)
+                    exerciseOptionsMenu(workoutExercise, in: workout)
+                    removeExerciseButton(workoutExercise)
+                }
+
+                if let groupLabel = workoutExercise.supersetGroup {
+                    HStack(spacing: 6) {
+                        Image(systemName: "link.circle.fill")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(Color.accent)
+                        Text("Superset \(groupLabel)")
+                            .font(.toroCaption())
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Color.fg)
                     }
-                    .accessibilityLabel(
-                        "Remove \(exercise?.name ?? "exercise") from workout")
                 }
 
                 ForEach(sets) { set in
@@ -264,24 +296,190 @@ struct WorkoutLoggerView: View {
                         })
                 }
 
-                Button {
-                    perform { _ = try logger.addSet(to: workoutExercise, in: modelContext) }
-                } label: {
-                    Label("Add set", systemImage: "plus")
-                        .font(.toroBody())
-                        .foregroundStyle(Color.fg)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .frame(minHeight: 44)
-                        .background(Color.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(Color.line, lineWidth: 1)
-                        }
-                }
-                .accessibilityLabel("Add set to \(exercise?.name ?? "exercise")")
+                addSetButton(workoutExercise)
             }
         }
+        .overlay {
+            if workoutExercise.supersetGroup != nil {
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color.accent, lineWidth: 2)
+            }
+        }
+    }
+
+    /// How one rendered block maps to exercises: a lone exercise
+    /// keeps its own card; a run sharing a superset group renders
+    /// as one merged card with interleaved rows (#34).
+    private enum RenderingUnit {
+        case single(WorkoutExercise)
+        case superset([WorkoutExercise])
+    }
+
+    private func renderingUnits(in workout: Workout) -> [RenderingUnit] {
+        let ordered = (workout.workoutExercises ?? [])
+            .filter { $0.deletedAt == nil }
+            .sorted { $0.orderIndex < $1.orderIndex }
+        var units: [RenderingUnit] = []
+        var seenGroups = Set<String>()
+        for exercise in ordered {
+            guard let group = exercise.supersetGroup else {
+                units.append(.single(exercise))
+                continue
+            }
+            // One card per shared label, at its first member,
+            // even when a synced workout interleaves another
+            // exercise between members (#34).
+            guard seenGroups.insert(group).inserted else { continue }
+            let members = ordered.filter { $0.supersetGroup == group }
+            units.append(
+                members.count > 1 ? .superset(members) : .single(exercise))
+        }
+        return units
+    }
+
+    /// One merged card for a superset run (#34): member headers up
+    /// top (options and remove stay per exercise), then every
+    /// member's sets interleaved A1, B1, A2, B2… in
+    /// `WorkoutLogging.alternatingOrder`, then an add-set button
+    /// per member.
+    private func supersetSection(
+        _ members: [WorkoutExercise], in workout: Workout
+    ) -> some View {
+        let group = members.first?.supersetGroup ?? ""
+        let stitches = WorkoutLogging.alternatingOrder(
+            forGroup: group, in: workout.dto)
+        // Rows keep their persisted set identity across inserts:
+        // offset identity would let a new set inherit a shifted
+        // row's input state (#34).
+        let rows: [(member: WorkoutExercise, set: WorkoutSet)] =
+            stitches.compactMap { stitch in
+                guard let member = members.first(where: {
+                          $0.id == stitch.workoutExerciseId
+                      }),
+                      let set = (member.workoutSets ?? []).first(where: {
+                          $0.setIndex == stitch.setIndex
+                              && $0.deletedAt == nil
+                      })
+                else { return nil }
+                return (member, set)
+            }
+        let previousByExercise = Dictionary(
+            members.map { member in
+                (member.id, WorkoutLogging.previousSets(
+                    exerciseId: member.exerciseId,
+                    excludingWorkoutId: workout.id,
+                    workouts: allWorkouts.map { $0.dto }))
+            },
+            uniquingKeysWith: { first, _ in first })
+        // Same progression targets as single cards (#37).
+        let suggestionByExercise = Dictionary(
+            members.map { member in
+                (member.id, WorkoutLogging.progressionSuggestion(
+                    exerciseId: member.exerciseId,
+                    excludingWorkoutId: workout.id,
+                    currentExercise: member.dto,
+                    equipment: exerciseNameById[member.exerciseId]?.equipment,
+                    workouts: allWorkouts.map { $0.dto }))
+            },
+            uniquingKeysWith: { first, _ in first })
+        return ToroCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 6) {
+                    Image(systemName: "link.circle.fill")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Color.accent)
+                    Text("Superset \(group)")
+                        .font(.toroCaption())
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Color.fg)
+                }
+
+                ForEach(members) { member in
+                    memberHeader(member, in: workout)
+                }
+
+                ForEach(rows, id: \.set.id) { row in
+                    let name = exerciseNameById[row.member.exerciseId]?.name
+                        ?? "Exercise"
+                    let previous = previousByExercise[row.member.id] ?? []
+                    if let suggestion = suggestionByExercise[row.member.id] {
+                    SetRowView(
+                        set: row.set,
+                        previous: previous.first {
+                            $0.setIndex == row.set.setIndex
+                        },
+                        targetSummary: WorkoutLogging.targetSummary(
+                            suggestion: suggestion),
+                        targetReason: suggestion.reason,
+                        logger: logger,
+                        onError: { errorMessage = $0 },
+                        onCompletionChange: { completedSet, isDone in
+                            handleSetCompletion(
+                                completedSet, isDone: isDone, in: workout)
+                        },
+                        rowLabel: "\(name) \(row.set.setIndex + 1)")
+                    }
+                }
+
+                ForEach(members) { member in
+                    addSetButton(member)
+                }
+            }
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Color.accent, lineWidth: 2)
+        }
+    }
+
+    private func memberHeader(
+        _ member: WorkoutExercise, in workout: Workout
+    ) -> some View {
+        let exercise = exerciseNameById[member.exerciseId]
+        return HStack(spacing: 8) {
+            Text(exercise?.name ?? "Exercise")
+                .font(.toroBody())
+                .fontWeight(.semibold)
+                .foregroundStyle(Color.fg)
+            Spacer()
+            exerciseOptionsMenu(member, in: workout)
+            removeExerciseButton(member)
+        }
+    }
+
+    private func removeExerciseButton(
+        _ workoutExercise: WorkoutExercise
+    ) -> some View {
+        let exercise = exerciseNameById[workoutExercise.exerciseId]
+        return Button(role: .destructive) {
+            perform { try logger.removeExercise(workoutExercise, in: modelContext) }
+        } label: {
+            Image(systemName: "trash")
+                .font(.system(size: 16, weight: .medium))
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel(
+            "Remove \(exercise?.name ?? "exercise") from workout")
+    }
+
+    private func addSetButton(_ workoutExercise: WorkoutExercise) -> some View {
+        let exercise = exerciseNameById[workoutExercise.exerciseId]
+        return Button {
+            perform { _ = try logger.addSet(to: workoutExercise, in: modelContext) }
+        } label: {
+            Label("Add set", systemImage: "plus")
+                .font(.toroBody())
+                .foregroundStyle(Color.fg)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .frame(minHeight: 44)
+                .background(Color.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.line, lineWidth: 1)
+                }
+        }
+        .accessibilityLabel("Add set to \(exercise?.name ?? "exercise")")
     }
 
     // Header carries only the set count (or muscle fallback); the
@@ -408,12 +606,137 @@ struct WorkoutLoggerView: View {
         return "Finish workout"
     }
 
+    /// Per-exercise options (#34): swap by gym profile, superset
+    /// with the next exercise, or leave the superset group.
+    private func exerciseOptionsMenu(
+        _ workoutExercise: WorkoutExercise, in workout: Workout
+    ) -> some View {
+        let exercise = exerciseNameById[workoutExercise.exerciseId]
+        let next = nextExercise(after: workoutExercise, in: workout)
+        let alreadyGroupedTogether = workoutExercise.supersetGroup != nil
+            && workoutExercise.supersetGroup == next?.supersetGroup
+        let hasCompletedSet = (workoutExercise.workoutSets ?? [])
+            .contains { $0.deletedAt == nil && $0.completedAt != nil }
+        return Menu {
+            if !hasCompletedSet {
+                Button {
+                    swappingExerciseId = workoutExercise.id
+                } label: {
+                    Label("Swap exercise", systemImage: "arrow.left.arrow.right")
+                }
+            }
+            if let next, !alreadyGroupedTogether {
+                Button {
+                    perform {
+                        try logger.groupIntoSuperset(
+                            workoutExercise, with: next, in: modelContext)
+                    }
+                } label: {
+                    Label("Superset with next exercise", systemImage: "link")
+                }
+            }
+            if workoutExercise.supersetGroup != nil {
+                Button {
+                    perform {
+                        try logger.ungroupSuperset(
+                            workoutExercise, in: modelContext)
+                    }
+                } label: {
+                    Label("Remove from superset", systemImage: "link.badge.minus")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(Color.fg)
+                .frame(width: 44, height: 44)
+        }
+        .accessibilityLabel("Options for \(exercise?.name ?? "exercise")")
+    }
+
+    private func nextExercise(
+        after exercise: WorkoutExercise, in workout: Workout
+    ) -> WorkoutExercise? {
+        let ordered = (workout.workoutExercises ?? [])
+            .filter { $0.deletedAt == nil }
+            .sorted { $0.orderIndex < $1.orderIndex }
+        guard let index = ordered.firstIndex(where: { $0.id == exercise.id }),
+              index + 1 < ordered.count else { return nil }
+        return ordered[index + 1]
+    }
+
+    // MARK: - Session notes (#34)
+
+    private func notesSection(_ workout: Workout) -> some View {
+        ToroCard {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Session notes")
+                    .font(.toroHeading())
+                    .foregroundStyle(Color.fg)
+                TextField(
+                    "How did it feel?", text: notesBinding(workout),
+                    axis: .vertical)
+                    .font(.toroBody())
+                    .foregroundStyle(Color.fg)
+                    .focused($notesFocused)
+                    .accessibilityLabel("Session notes")
+                    .accessibilityIdentifier("session-notes-field")
+                Text("Notes save on this phone first and sync to the workout.")
+                    .font(.toroCaption())
+                    .foregroundStyle(Color.muted)
+            }
+        }
+        .onChange(of: notesFocused) { _, focused in
+            if !focused { commitNotes(workout) }
+        }
+    }
+
+    private func notesBinding(_ workout: Workout) -> Binding<String> {
+        Binding(
+            get: { notesText ?? workout.notes ?? "" },
+            set: { notesText = $0 })
+    }
+
+    /// Saves the notes draft if the user typed one; the draft
+    /// only exists after the first edit and clears on save, so an
+    /// untouched field never overwrites a synced note (#34).
+    private func commitNotes(_ workout: Workout) {
+        guard let notesText else { return }
+        do {
+            try logger.setNotes(notesText, on: workout, in: modelContext)
+            self.notesText = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Close flushes any notes draft first: dismissing the view
+    /// drops the focus-change commit, so save explicitly here and
+    /// stay put when the save fails (#34).
+    private func closeLogger() {
+        if let workout, let notesText {
+            do {
+                try logger.setNotes(
+                    notesText, on: workout, in: modelContext)
+                self.notesText = nil
+            } catch {
+                errorMessage = error.localizedDescription
+                return
+            }
+        }
+        dismiss()
+    }
+
     // MARK: - Actions
 
     private func finish(_ workout: Workout) {
         guard !didFinish else { return }
         endRest()
         do {
+            if let notesText {
+                try logger.setNotes(
+                    notesText, on: workout, in: modelContext)
+            }
             let finished = try logger.finishWorkout(workout, in: modelContext)
             didFinish = true
             finishedWorkoutId = finished.id
@@ -476,6 +799,9 @@ private struct SetRowView: View {
     /// Reports a successful done toggle (set, isDone) so the parent
     /// logger can start/end the rest timer (#36).
     var onCompletionChange: (WorkoutSet, Bool) -> Void
+    /// When set (superset rows, #34), shown instead of the bare
+    /// set number so interleaved rows stay attributable.
+    var rowLabel: String?
 
     @Environment(\.modelContext) private var modelContext
     @State private var showingTargetReason = false
@@ -493,7 +819,8 @@ private struct SetRowView: View {
         set: WorkoutSet, previous: PreviousSet?, targetSummary: String,
         targetReason: String? = nil,
         logger: WorkoutLogger, onError: @escaping (String) -> Void,
-        onCompletionChange: @escaping (WorkoutSet, Bool) -> Void
+        onCompletionChange: @escaping (WorkoutSet, Bool) -> Void,
+        rowLabel: String? = nil
     ) {
         self.set = set
         self.previous = previous
@@ -502,6 +829,7 @@ private struct SetRowView: View {
         self.logger = logger
         self.onError = onError
         self.onCompletionChange = onCompletionChange
+        self.rowLabel = rowLabel
         _weightText = State(initialValue: set.weightKg.map(WorkoutLogging.formatWeightKg) ?? "")
         _repsText = State(initialValue: set.reps.map(String.init) ?? "")
         _rirText = State(initialValue: set.rir.map(WorkoutLogging.formatRIR) ?? "")
@@ -512,11 +840,14 @@ private struct SetRowView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Text("\(set.setIndex + 1)")
+                Text(rowLabel ?? "\(set.setIndex + 1)")
                     .font(.toroHeading())
                     .monospacedDigit()
                     .foregroundStyle(Color.fg)
-                    .frame(width: 36, alignment: .leading)
+                    .frame(
+                        width: rowLabel == nil ? 36 : 150,
+                        alignment: .leading)
+                    .lineLimit(1)
 
                 setTypeMenu
 
@@ -605,6 +936,14 @@ private struct SetRowView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(targetReason ?? "")
+        }
+        .onChange(of: set.workoutExercise?.exerciseId) { _, _ in
+            // A swap changed the parent exercise and cleared the
+            // model actuals; drop the stale drafts so they cannot
+            // re-commit as the replacement's numbers (#34).
+            weightText = set.weightKg.map(WorkoutLogging.formatWeightKg) ?? ""
+            repsText = set.reps.map(String.init) ?? ""
+            rirText = set.rir.map(WorkoutLogging.formatRIR) ?? ""
         }
         .onChange(of: weightText) { _, newValue in commitWeight(newValue) }
         .onChange(of: repsText) { _, newValue in commitReps(newValue) }
