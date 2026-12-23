@@ -120,11 +120,19 @@ Each component has one look; the catalogue at `/design-system` shows all of them
 
 Not in the system: tabs (use SegmentedControl), progress bars and rings, colored discipline tiles.
 
-## Mascot Guidelines & Planned Poses
+## Mascot Guidelines & Poses
 
 Toro keeps a **single recognizable silhouette** (glowing coral-orange to amber body, smooth cream crescent horns, bright white pill eyes, golden nose ring) with no text or logos on the character.
 
-### Planned Pose Kit (SwiftUI + Web)
+### Pose Kit (SwiftUI + Web)
+Transparent and glow-free, so every pose works on light and dark. In SwiftUI use
+`Image("mascot-<pose>")`; on the web import `resources/images/mascot/mascot-<pose>.webp`.
+All poses share one canvas, and `idle` and `blink` line up exactly. The poses are cut from the
+app icon: regenerate with `assets/mascot/export_mascot.py`, never edit the exports by hand
+(see [`assets/mascot/README.md`](assets/mascot/README.md)).
+
+![Pose sheet](assets/mascot/pose-sheet.png)
+
 1. `idle` — Today tab header & calm resting state
 2. `blink` — Subtle life loop
 3. `hello` — Onboarding & welcome

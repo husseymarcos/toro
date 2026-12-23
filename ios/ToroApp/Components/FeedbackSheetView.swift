@@ -76,14 +76,11 @@ struct FeedbackSheetView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
-            // The `oops` mascot pose (DESIGN.md) stands in until the
-            // pose kit lands; the app icon is the kit's single
-            // silhouette today, shipped as the `MascotOops` asset.
-            Image("MascotOops")
+            // The `oops` mascot pose (DESIGN.md).
+            Image("mascot-oops")
                 .resizable()
                 .scaledToFit()
                 .frame(width: 56, height: 56)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Spotted something?")
