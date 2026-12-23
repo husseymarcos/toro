@@ -16,3 +16,9 @@ The extraction script walks every path/operation, collects request-body
 and response `example`/`examples` values, and writes them sorted by key.
 Tests decode each fixture into its DTO and assert the example's key
 fields, so a contract change that breaks decoding fails here first.
+
+`progression-cases.json` is not from OpenAPI: it is the shared
+case table for the auto-progression rules (issue #37), read by
+both the Go service tests (`backend/services/progression`) and
+`ProgressionTests` here. Change a rule only by editing this file,
+so both implementations move together.

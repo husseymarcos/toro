@@ -1,0 +1,824 @@
+{
+  "cases": [
+    {
+      "name": "under range builds reps at held load",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 1,
+        "equipment": "barbell"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 6,
+          "rir": 1
+        },
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 7,
+          "rir": 1
+        }
+      ],
+      "expected": {
+        "weight_kg": 60,
+        "rep_min": 8,
+        "rep_max": 8,
+        "target_rir": 1,
+        "current_weight_kg": 60,
+        "current_reps": 7,
+        "has_history": true,
+        "reason": "Working sets are still short of the top of the 6-8 range at the target RIR, so hold load and add reps."
+      }
+    },
+    {
+      "name": "at top of range on all sets adds load and resets reps",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 1,
+        "equipment": "barbell"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 8,
+          "rir": 1
+        },
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 8,
+          "rir": 1
+        }
+      ],
+      "expected": {
+        "weight_kg": 62.5,
+        "rep_min": 6,
+        "rep_max": 6,
+        "target_rir": 1,
+        "current_weight_kg": 60,
+        "current_reps": 8,
+        "has_history": true,
+        "reason": "Every working set reached the top of the 6-8 range at or under RIR 1, so add 2.5 kg and reset reps to the bottom of the range."
+      }
+    },
+    {
+      "name": "one set short of the top holds load",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 1,
+        "equipment": "barbell"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 8,
+          "rir": 1
+        },
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 7,
+          "rir": 1
+        }
+      ],
+      "expected": {
+        "weight_kg": 60,
+        "rep_min": 8,
+        "rep_max": 8,
+        "target_rir": 1,
+        "current_weight_kg": 60,
+        "current_reps": 7,
+        "has_history": true,
+        "reason": "Working sets are still short of the top of the 6-8 range at the target RIR, so hold load and add reps."
+      }
+    },
+    {
+      "name": "RIR too easy beats top-of-range reason",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 2,
+        "equipment": "barbell"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 8,
+          "rir": 4
+        },
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 8,
+          "rir": 4
+        }
+      ],
+      "expected": {
+        "weight_kg": 62.5,
+        "rep_min": 6,
+        "rep_max": 6,
+        "target_rir": 2,
+        "current_weight_kg": 60,
+        "current_reps": 8,
+        "has_history": true,
+        "reason": "Average RIR 4 was at least 2 above the target of 2, so add 2.5 kg and reset reps to the bottom of the range."
+      }
+    },
+    {
+      "name": "RIR too easy mid-range adds load",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 2,
+        "equipment": "barbell"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 6,
+          "rir": 5
+        }
+      ],
+      "expected": {
+        "weight_kg": 62.5,
+        "rep_min": 6,
+        "rep_max": 6,
+        "target_rir": 2,
+        "current_weight_kg": 60,
+        "current_reps": 6,
+        "has_history": true,
+        "reason": "Average RIR 5 was at least 2 above the target of 2, so add 2.5 kg and reset reps to the bottom of the range."
+      }
+    },
+    {
+      "name": "RIR too hard reduces load and keeps the range",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 2,
+        "equipment": "barbell"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 6,
+          "rir": 0
+        },
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 6,
+          "rir": 0
+        }
+      ],
+      "expected": {
+        "weight_kg": 57.5,
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 2,
+        "current_weight_kg": 60,
+        "current_reps": 6,
+        "has_history": true,
+        "reason": "Average RIR 0 was at least 2 below the target of 2, so reduce load by 2.5 kg and stay in the rep range."
+      }
+    },
+    {
+      "name": "RIR deviation just under two holds load",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 2,
+        "equipment": "barbell"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 6,
+          "rir": 3.9
+        },
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 6,
+          "rir": 3.9
+        }
+      ],
+      "expected": {
+        "weight_kg": 60,
+        "rep_min": 7,
+        "rep_max": 7,
+        "target_rir": 2,
+        "current_weight_kg": 60,
+        "current_reps": 6,
+        "has_history": true,
+        "reason": "Working sets are still short of the top of the 6-8 range at the target RIR, so hold load and add reps."
+      }
+    },
+    {
+      "name": "RIR above target blocks load-up at the top",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 2,
+        "equipment": "barbell"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 8,
+          "rir": 3
+        },
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 8,
+          "rir": 3
+        }
+      ],
+      "expected": {
+        "weight_kg": 60,
+        "rep_min": 8,
+        "rep_max": 8,
+        "target_rir": 2,
+        "current_weight_kg": 60,
+        "current_reps": 8,
+        "has_history": true,
+        "reason": "Every working set reached the top of the 6-8 range without confirmed RIR at or under 2 on every set, so hold the load and stay at the ceiling reps."
+      }
+    },
+    {
+      "name": "no history keeps the prescription range",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 1,
+        "equipment": "barbell"
+      },
+      "history": [],
+      "expected": {
+        "weight_kg": null,
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 1,
+        "current_weight_kg": null,
+        "current_reps": null,
+        "has_history": false,
+        "reason": "No working sets logged yet, so start in the 6-8 rep range at a manageable load near RIR 1."
+      }
+    },
+    {
+      "name": "no history and no prescription uses defaults",
+      "prescription": {
+        "rep_min": 0,
+        "rep_max": 0,
+        "target_rir": null,
+        "equipment": "barbell"
+      },
+      "history": [],
+      "expected": {
+        "weight_kg": null,
+        "rep_min": 8,
+        "rep_max": 12,
+        "target_rir": 2,
+        "current_weight_kg": null,
+        "current_reps": null,
+        "has_history": false,
+        "reason": "No working sets logged yet, so start in the 8-12 rep range at a manageable load near RIR 2."
+      }
+    },
+    {
+      "name": "bodyweight under range builds reps",
+      "prescription": {
+        "rep_min": 8,
+        "rep_max": 12,
+        "target_rir": 2,
+        "equipment": "bodyweight"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": null,
+          "reps": 10,
+          "rir": 2
+        },
+        {
+          "set_type": "working",
+          "weight_kg": null,
+          "reps": 11,
+          "rir": 2
+        }
+      ],
+      "expected": {
+        "weight_kg": null,
+        "rep_min": 12,
+        "rep_max": 12,
+        "target_rir": 2,
+        "current_weight_kg": null,
+        "current_reps": 11,
+        "has_history": true,
+        "reason": "Working sets are still short of the top of the 8-12 range, so add reps toward the top of the range at RIR 2."
+      }
+    },
+    {
+      "name": "bodyweight at top suggests no load",
+      "prescription": {
+        "rep_min": 8,
+        "rep_max": 12,
+        "target_rir": 2,
+        "equipment": "bodyweight"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": null,
+          "reps": 12,
+          "rir": 2
+        },
+        {
+          "set_type": "working",
+          "weight_kg": null,
+          "reps": 12,
+          "rir": 2
+        }
+      ],
+      "expected": {
+        "weight_kg": null,
+        "rep_min": 12,
+        "rep_max": 12,
+        "target_rir": 2,
+        "current_weight_kg": null,
+        "current_reps": 12,
+        "has_history": true,
+        "reason": "Every working set reached the top of the 8-12 range at or under RIR 2, so hold at the top of the range until added load is available."
+      }
+    },
+    {
+      "name": "bodyweight at ceiling without RIR stays at ceiling",
+      "prescription": {
+        "rep_min": 8,
+        "rep_max": 12,
+        "target_rir": 2,
+        "equipment": "bodyweight"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": null,
+          "reps": 12,
+          "rir": null
+        },
+        {
+          "set_type": "working",
+          "weight_kg": null,
+          "reps": 12,
+          "rir": null
+        }
+      ],
+      "expected": {
+        "weight_kg": null,
+        "rep_min": 12,
+        "rep_max": 12,
+        "target_rir": 2,
+        "current_weight_kg": null,
+        "current_reps": 12,
+        "has_history": true,
+        "reason": "Every working set reached the top of the 8-12 range without confirmed RIR at or under 2 on every set, so stay at the ceiling reps without adding load."
+      }
+    },
+    {
+      "name": "warmup and drop sets do not count as history",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 1,
+        "equipment": "barbell"
+      },
+      "history": [
+        {
+          "set_type": "warmup",
+          "weight_kg": 100,
+          "reps": 12,
+          "rir": 0
+        },
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 8,
+          "rir": 1
+        },
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 8,
+          "rir": 1
+        },
+        {
+          "set_type": "drop",
+          "weight_kg": 30,
+          "reps": 5,
+          "rir": 0
+        }
+      ],
+      "expected": {
+        "weight_kg": 62.5,
+        "rep_min": 6,
+        "rep_max": 6,
+        "target_rir": 1,
+        "current_weight_kg": 60,
+        "current_reps": 8,
+        "has_history": true,
+        "reason": "Every working set reached the top of the 6-8 range at or under RIR 1, so add 2.5 kg and reset reps to the bottom of the range."
+      }
+    },
+    {
+      "name": "dumbbell increment is two kilos",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 1,
+        "equipment": "dumbbell"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 20,
+          "reps": 8,
+          "rir": 1
+        },
+        {
+          "set_type": "working",
+          "weight_kg": 20,
+          "reps": 8,
+          "rir": 1
+        }
+      ],
+      "expected": {
+        "weight_kg": 22,
+        "rep_min": 6,
+        "rep_max": 6,
+        "target_rir": 1,
+        "current_weight_kg": 20,
+        "current_reps": 8,
+        "has_history": true,
+        "reason": "Every working set reached the top of the 6-8 range at or under RIR 1, so add 2 kg and reset reps to the bottom of the range."
+      }
+    },
+    {
+      "name": "machine increment is five kilos",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 1,
+        "equipment": "machine"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 50,
+          "reps": 8,
+          "rir": 1
+        },
+        {
+          "set_type": "working",
+          "weight_kg": 50,
+          "reps": 8,
+          "rir": 1
+        }
+      ],
+      "expected": {
+        "weight_kg": 55,
+        "rep_min": 6,
+        "rep_max": 6,
+        "target_rir": 1,
+        "current_weight_kg": 50,
+        "current_reps": 8,
+        "has_history": true,
+        "reason": "Every working set reached the top of the 6-8 range at or under RIR 1, so add 5 kg and reset reps to the bottom of the range."
+      }
+    },
+    {
+      "name": "load-down clamps at zero",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 2,
+        "equipment": "dumbbell"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 2,
+          "reps": 6,
+          "rir": 0
+        }
+      ],
+      "expected": {
+        "weight_kg": 0,
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 2,
+        "current_weight_kg": 2,
+        "current_reps": 6,
+        "has_history": true,
+        "reason": "Average RIR 0 was at least 2 below the target of 2, so reduce load by 2 kg and stay in the rep range."
+      }
+    },
+    {
+      "name": "clamped load-down reports the actual reduction",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 2,
+        "equipment": "cable"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 2,
+          "reps": 6,
+          "rir": 0
+        }
+      ],
+      "expected": {
+        "weight_kg": 0,
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 2,
+        "current_weight_kg": 2,
+        "current_reps": 6,
+        "has_history": true,
+        "reason": "Average RIR 0 was at least 2 below the target of 2, so reduce load by 2 kg and stay in the rep range."
+      }
+    },
+    {
+      "name": "unlogged RIR at the top holds load",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 1,
+        "equipment": "barbell"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 8,
+          "rir": null
+        },
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 8,
+          "rir": null
+        }
+      ],
+      "expected": {
+        "weight_kg": 60,
+        "rep_min": 8,
+        "rep_max": 8,
+        "target_rir": 1,
+        "current_weight_kg": 60,
+        "current_reps": 8,
+        "has_history": true,
+        "reason": "Every working set reached the top of the 6-8 range without confirmed RIR at or under 1 on every set, so hold the load and stay at the ceiling reps."
+      }
+    },
+    {
+      "name": "one set without RIR holds load at the top",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 1,
+        "equipment": "barbell"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 8,
+          "rir": 1
+        },
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 8,
+          "rir": null
+        }
+      ],
+      "expected": {
+        "weight_kg": 60,
+        "rep_min": 8,
+        "rep_max": 8,
+        "target_rir": 1,
+        "current_weight_kg": 60,
+        "current_reps": 8,
+        "has_history": true,
+        "reason": "Every working set reached the top of the 6-8 range without confirmed RIR at or under 1 on every set, so hold the load and stay at the ceiling reps."
+      }
+    },
+    {
+      "name": "RIR mean spans every working load",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 2,
+        "equipment": "barbell"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 8,
+          "rir": 4
+        },
+        {
+          "set_type": "working",
+          "weight_kg": 55,
+          "reps": 8,
+          "rir": 0
+        }
+      ],
+      "expected": {
+        "weight_kg": 60,
+        "rep_min": 8,
+        "rep_max": 8,
+        "target_rir": 2,
+        "current_weight_kg": 60,
+        "current_reps": 8,
+        "has_history": true,
+        "reason": "Every working set reached the top of the 6-8 range without confirmed RIR at or under 2 on every set, so hold the load and stay at the ceiling reps."
+      }
+    },
+    {
+      "name": "missing prescription parts use defaults",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 0,
+        "target_rir": null,
+        "equipment": "barbell"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 10,
+          "rir": 2
+        }
+      ],
+      "expected": {
+        "weight_kg": 62.5,
+        "rep_min": 6,
+        "rep_max": 6,
+        "target_rir": 2,
+        "current_weight_kg": 60,
+        "current_reps": 10,
+        "has_history": true,
+        "reason": "Every working set reached the top of the 6-10 range at or under RIR 2, so add 2.5 kg and reset reps to the bottom of the range."
+      }
+    },
+    {
+      "name": "weighted bodyweight uses the default step",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 1,
+        "equipment": "bodyweight"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 10,
+          "reps": 8,
+          "rir": 1
+        },
+        {
+          "set_type": "working",
+          "weight_kg": 10,
+          "reps": 8,
+          "rir": 1
+        }
+      ],
+      "expected": {
+        "weight_kg": 12.5,
+        "rep_min": 6,
+        "rep_max": 6,
+        "target_rir": 1,
+        "current_weight_kg": 10,
+        "current_reps": 8,
+        "has_history": true,
+        "reason": "Every working set reached the top of the 6-8 range at or under RIR 1, so add 2.5 kg and reset reps to the bottom of the range."
+      }
+    },
+    {
+      "name": "capitalized equipment spelling still loads up",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 1,
+        "equipment": "Barbell"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 8,
+          "rir": 1
+        },
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 8,
+          "rir": 1
+        }
+      ],
+      "expected": {
+        "weight_kg": 62.5,
+        "rep_min": 6,
+        "rep_max": 6,
+        "target_rir": 1,
+        "current_weight_kg": 60,
+        "current_reps": 8,
+        "has_history": true,
+        "reason": "Every working set reached the top of the 6-8 range at or under RIR 1, so add 2.5 kg and reset reps to the bottom of the range."
+      }
+    },
+    {
+      "name": "fractional mean RIR keeps full precision in reason",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 2,
+        "equipment": "barbell"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 6,
+          "rir": 5
+        },
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 6,
+          "rir": 4
+        },
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 6,
+          "rir": 4
+        }
+      ],
+      "expected": {
+        "weight_kg": 62.5,
+        "rep_min": 6,
+        "rep_max": 6,
+        "target_rir": 2,
+        "current_weight_kg": 60,
+        "current_reps": 6,
+        "has_history": true,
+        "reason": "Average RIR 4.333333333333333 was at least 2 above the target of 2, so add 2.5 kg and reset reps to the bottom of the range."
+      }
+    },
+    {
+      "name": "huge mean RIR uses exponent notation in reason",
+      "prescription": {
+        "rep_min": 6,
+        "rep_max": 8,
+        "target_rir": 1,
+        "equipment": "barbell"
+      },
+      "history": [
+        {
+          "set_type": "working",
+          "weight_kg": 60,
+          "reps": 8,
+          "rir": 1000000
+        }
+      ],
+      "expected": {
+        "weight_kg": 62.5,
+        "rep_min": 6,
+        "rep_max": 6,
+        "target_rir": 1,
+        "current_weight_kg": 60,
+        "current_reps": 8,
+        "has_history": true,
+        "reason": "Average RIR 1e+06 was at least 2 above the target of 1, so add 2.5 kg and reset reps to the bottom of the range."
+      }
+    }
+  ]
+}

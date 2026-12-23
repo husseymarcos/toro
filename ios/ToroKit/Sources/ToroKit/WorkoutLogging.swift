@@ -63,6 +63,28 @@ public enum WorkoutLogging {
         exerciseId: UUID, excludingWorkoutId: UUID? = nil,
         workouts: [WorkoutDTO]
     ) -> [PreviousSet] {
+        guard let latest = latestSession(
+            exerciseId: exerciseId, excludingWorkoutId: excludingWorkoutId,
+            workouts: workouts)
+        else { return [] }
+        return latest.exercise.workoutSets
+            .filter { $0.deletedAt == nil && $0.completedAt != nil }
+            .sorted { $0.setIndex < $1.setIndex }
+            .map {
+                PreviousSet(
+                    setIndex: $0.setIndex, setType: $0.setType,
+                    weightKg: $0.weightKg, reps: $0.reps, rir: $0.rir
+                )
+            }
+    }
+
+    /// The most recent completed lift session containing
+    /// `exerciseId` (same selection as `previousSets`): the
+    /// workout and its first live slot for the exercise.
+    private static func latestSession(
+        exerciseId: UUID, excludingWorkoutId: UUID?,
+        workouts: [WorkoutDTO]
+    ) -> (workout: WorkoutDTO, exercise: WorkoutExerciseDTO)? {
         let sessions: [(workout: WorkoutDTO, exercise: WorkoutExerciseDTO)] =
             workouts.compactMap { workout in
                 guard workout.discipline == .lift,
@@ -75,19 +97,144 @@ public enum WorkoutLogging {
                 else { return nil }
                 return (workout, exercise)
             }
-        guard let latest = sessions.max(by: { lhs, rhs in
+        return sessions.max(by: { lhs, rhs in
             (recency(of: lhs.workout), lhs.workout.createdAt)
                 < (recency(of: rhs.workout), rhs.workout.createdAt)
-        }) else { return [] }
-        return latest.exercise.workoutSets
-            .filter { $0.deletedAt == nil && $0.completedAt != nil }
-            .sorted { $0.setIndex < $1.setIndex }
-            .map {
-                PreviousSet(
-                    setIndex: $0.setIndex, setType: $0.setType,
-                    weightKg: $0.weightKg, reps: $0.reps, rir: $0.rir
-                )
+        })
+    }
+
+    // MARK: - Progression targets (offline)
+
+    /// Next-session targets for the logger, computed purely from
+    /// cached DTOs — no network (#37). Session selection mirrors
+    /// the backend store: the newest session (any status) with
+    /// at least one usable working set, combining every slot for
+    /// the exercise in that session; its slots also supply the
+    /// prescription (first logged value per target, in slot
+    /// order). With no performed session, the slot being logged
+    /// supplies the prescription. The library `equipment`
+    /// selects the load increment.
+    public static func progressionSuggestion(
+        exerciseId: UUID, excludingWorkoutId: UUID? = nil,
+        currentExercise: WorkoutExerciseDTO, equipment: String?,
+        workouts: [WorkoutDTO]
+    ) -> Progression.Suggestion {
+        let sessions = progressionSessions(
+            exerciseId: exerciseId, excludingWorkoutId: excludingWorkoutId,
+            workouts: workouts)
+        let performed = sessions.first { session in
+            // Backend eligibility: a working set with logged reps
+            // counts, whether or not `completedAt` was stamped.
+            session.slots.flatMap(\.workoutSets).contains {
+                $0.setType == .working && $0.reps != nil
+                    && $0.deletedAt == nil
             }
+        }
+        let prescription: Progression.Prescription
+        let history: [Progression.HistorySet]
+        if let performed {
+            prescription = groupPrescription(
+                slots: performed.slots, equipment: equipment ?? "")
+            history = performed.slots.flatMap { slot in
+                slot.workoutSets
+                    .filter { $0.deletedAt == nil }
+                    .sorted { $0.setIndex < $1.setIndex }
+                    .map {
+                        Progression.HistorySet(
+                            setType: $0.setType.rawValue, weightKg: $0.weightKg,
+                            reps: $0.reps, rir: $0.rir)
+                    }
+            }
+        } else {
+            prescription = Progression.Prescription(
+                repMin: currentExercise.targetRepMin ?? 0,
+                repMax: currentExercise.targetRepMax ?? 0,
+                targetRIR: currentExercise.targetRir,
+                equipment: equipment ?? "")
+            history = []
+        }
+        return Progression.suggest(history: history, prescription: prescription)
+    }
+
+    /// Lift sessions (any status, like the backend store)
+    /// containing `exerciseId`, newest first in the backend's
+    /// session order, each with every live slot for the
+    /// exercise in slot order (order index, then slot id).
+    /// The workout being logged is excluded by the caller.
+    private static func progressionSessions(
+        exerciseId: UUID, excludingWorkoutId: UUID?,
+        workouts: [WorkoutDTO]
+    ) -> [(workout: WorkoutDTO, slots: [WorkoutExerciseDTO])] {
+        workouts.compactMap { workout in
+            guard workout.discipline == .lift,
+                  workout.deletedAt == nil,
+                  workout.id != excludingWorkoutId
+            else { return nil }
+            let slots = workout.workoutExercises
+                .filter { $0.exerciseId == exerciseId && $0.deletedAt == nil }
+                .sorted {
+                    ($0.orderIndex, $0.id.uuidString)
+                        < ($1.orderIndex, $1.id.uuidString)
+                }
+            guard !slots.isEmpty else { return nil }
+            return (workout, slots)
+        }
+        .sorted { newestSessionFirst($0.workout, $1.workout) }
+    }
+
+    /// Backend session order, newest first: actual performance
+    /// time (`startedAt`, else `endedAt`), then scheduled date,
+    /// then server update time, then id — a missing time sorts
+    /// after any present one at the same level.
+    private static func newestSessionFirst(
+        _ lhs: WorkoutDTO, _ rhs: WorkoutDTO
+    ) -> Bool {
+        if let order = compareTimesDesc(
+            lhs.startedAt ?? lhs.endedAt, rhs.startedAt ?? rhs.endedAt),
+            order != 0 {
+            return order < 0
+        }
+        if let order = compareTimesDesc(
+            lhs.scheduledDate?.date, rhs.scheduledDate?.date), order != 0 {
+            return order < 0
+        }
+        if lhs.updatedAt != rhs.updatedAt {
+            return lhs.updatedAt > rhs.updatedAt
+        }
+        return lhs.id.uuidString < rhs.id.uuidString
+    }
+
+    /// −1 when `lhs` ranks first (newer), +1 when `rhs` does,
+    /// nil for a tie at this level.
+    private static func compareTimesDesc(_ lhs: Date?, _ rhs: Date?) -> Int? {
+        switch (lhs, rhs) {
+        case (.none, .none):
+            return nil
+        case (.none, .some):
+            return 1
+        case (.some, .none):
+            return -1
+        case let (.some(a), .some(b)):
+            return a == b ? nil : (a > b ? -1 : 1)
+        }
+    }
+
+    /// First logged value per target across the session's slots,
+    /// in slot order (mirrors the backend group prescription).
+    private static func groupPrescription(
+        slots: [WorkoutExerciseDTO], equipment: String
+    ) -> Progression.Prescription {
+        var repMin = 0
+        var repMax = 0
+        var targetRIR: Double?
+        for slot in slots {
+            if repMin == 0, let value = slot.targetRepMin { repMin = value }
+            if repMax == 0, let value = slot.targetRepMax { repMax = value }
+            if targetRIR == nil, let value = slot.targetRir { targetRIR = value }
+        }
+        return Progression.Prescription(
+            repMin: repMin, repMax: repMax, targetRIR: targetRIR,
+            equipment: equipment)
     }
 
     private static func recency(of workout: WorkoutDTO) -> Date {
@@ -203,5 +350,21 @@ public enum WorkoutLogging {
             parts.append("RIR \(formatRIR(targetRir))")
         }
         return parts.isEmpty ? "—" : parts.joined(separator: " · ")
+    }
+
+    /// Target column cell from a progression suggestion:
+    /// suggested load (when any), the suggested rep aim (a single
+    /// number, or the full range with no history), and target RIR.
+    public static func targetSummary(suggestion: Progression.Suggestion) -> String {
+        var parts: [String] = []
+        if let weightKg = suggestion.weightKg {
+            parts.append("\(formatWeightKg(weightKg)) kg")
+        }
+        parts.append(
+            suggestion.repMin == suggestion.repMax
+                ? "\(suggestion.repMin) reps"
+                : "\(suggestion.repMin)–\(suggestion.repMax) reps")
+        parts.append("RIR \(formatRIR(suggestion.targetRIR))")
+        return parts.joined(separator: " · ")
     }
 }
