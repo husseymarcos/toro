@@ -2,8 +2,8 @@ import SwiftUI
 import WidgetKit
 import ToroKit
 
-/// Placeholder widget plus the run Live Activity (#43). The rest-timer
-/// Live Activity adds an `ActivityConfiguration` in its own ticket.
+/// Placeholder widget plus the run (#43) and rest-timer (#36)
+/// Live Activities.
 struct ToroPlaceholderWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "ToroWidgets", provider: PlaceholderProvider()) { _ in
@@ -27,5 +27,6 @@ struct ToroWidgetsBundle: WidgetBundle {
     var body: some Widget {
         ToroPlaceholderWidget()
         RunLiveActivityWidget()
+        RestLiveActivityWidget()
     }
 }
