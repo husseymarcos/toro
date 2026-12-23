@@ -60,6 +60,15 @@ final class HealthKitHealthStore: HealthKitSyncStore {
            let type = HKQuantityType.quantityType(forIdentifier: .heartRate) {
             read.insert(type)
         }
+        if request.contains(.readSteps) {
+            if let type = HKQuantityType.quantityType(forIdentifier: .stepCount) {
+                read.insert(type)
+            }
+            if let type = HKQuantityType.quantityType(
+                forIdentifier: .distanceWalkingRunning) {
+                read.insert(type)
+            }
+        }
         try await healthStore.requestAuthorization(toShare: share, read: read)
     }
 
@@ -206,6 +215,44 @@ final class HealthKitHealthStore: HealthKitSyncStore {
                 key: HKSampleSortIdentifierEndDate, ascending: true)]
         )
         let unit = HKUnit.count().unitDivided(by: HKUnit.minute())
+        return samples.map {
+            HealthTimedValue(
+                value: $0.quantity.doubleValue(for: unit), date: $0.startDate)
+        }
+    }
+
+    func stepSamples(
+        from start: Date, to end: Date
+    ) async throws -> [HealthTimedValue] {
+        try await quantitySamples(
+            identifier: .stepCount, unit: HKUnit.count(),
+            from: start, to: end)
+    }
+
+    func walkingDistanceSamples(
+        from start: Date, to end: Date
+    ) async throws -> [HealthTimedValue] {
+        try await quantitySamples(
+            identifier: .distanceWalkingRunning, unit: HKUnit.meter(),
+            from: start, to: end)
+    }
+
+    /// Quantity samples starting in `[start, end]`, oldest
+    /// first, converted to `unit` (#80 step/distance import).
+    private func quantitySamples(
+        identifier: HKQuantityTypeIdentifier, unit: HKUnit,
+        from start: Date, to end: Date
+    ) async throws -> [HealthTimedValue] {
+        guard let type = HKQuantityType.quantityType(forIdentifier: identifier)
+        else { return [] }
+        let samples: [HKQuantitySample] = try await samples(
+            sampleType: type,
+            predicate: HKQuery.predicateForSamples(
+                withStart: start, end: end, options: .strictStartDate),
+            limit: HKObjectQueryNoLimit,
+            sortDescriptors: [NSSortDescriptor(
+                key: HKSampleSortIdentifierStartDate, ascending: true)]
+        )
         return samples.map {
             HealthTimedValue(
                 value: $0.quantity.doubleValue(for: unit), date: $0.startDate)

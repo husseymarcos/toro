@@ -33,7 +33,8 @@ func Web(route *routing.Router, cfg *config.Config) {
 	})
 
 	route.Middleware(auth.Authenticate{}).Group(func(route *routing.Router) {
-		route.Get("/dashboard", webauth.Dashboard).Name("dashboard")
+		route.Get("/dashboard", apppages.Dashboard).Name("dashboard")
+		route.Post("/dashboard/step-goal", apppages.SetStepGoal).Name("dashboard.step_goal")
 		route.Get("/calendar", apppages.Calendar).Name("calendar")
 		route.Post("/calendar/workouts/{id}/reschedule", apppages.RescheduleWorkout).Name("calendar.workouts.reschedule")
 		route.Get("/plans", plans.Index).Name("plans")

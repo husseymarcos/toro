@@ -14,11 +14,15 @@ final class StubHealthKitSyncStore: HealthKitSyncStore, @unchecked Sendable {
     private var bodyweightQueries: [Date] = []
     private var sleepQueries: [(from: Date, to: Date)] = []
     private var heartRateQueries: [(from: Date, to: Date)] = []
+    private var stepQueries: [(from: Date, to: Date)] = []
+    private var distanceQueries: [(from: Date, to: Date)] = []
 
     var available = true
     var bodyweightKgResult: Double?
     var sleepIntervalsResult: [HealthSleepInterval] = []
     var heartRateSamplesResult: [HealthTimedValue] = []
+    var stepSamplesResult: [HealthTimedValue] = []
+    var walkingDistanceSamplesResult: [HealthTimedValue] = []
 
     func isAvailable() async -> Bool { available }
 
@@ -78,6 +82,28 @@ final class StubHealthKitSyncStore: HealthKitSyncStore, @unchecked Sendable {
     func heartRateSamples(from start: Date, to end: Date) async throws -> [HealthTimedValue] {
         lock.withLock { heartRateQueries.append((from: start, to: end)) }
         return heartRateSamplesResult
+    }
+
+    var recordedStepQueryCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return stepQueries.count
+    }
+
+    var recordedDistanceQueryCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return distanceQueries.count
+    }
+
+    func stepSamples(from start: Date, to end: Date) async throws -> [HealthTimedValue] {
+        lock.withLock { stepQueries.append((from: start, to: end)) }
+        return stepSamplesResult
+    }
+
+    func walkingDistanceSamples(from start: Date, to end: Date) async throws -> [HealthTimedValue] {
+        lock.withLock { distanceQueries.append((from: start, to: end)) }
+        return walkingDistanceSamplesResult
     }
 }
 

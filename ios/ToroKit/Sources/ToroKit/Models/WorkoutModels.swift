@@ -712,7 +712,8 @@ extension Workout {
 public enum ToroSchema {
     public static let models: [any PersistentModel.Type] = [
         TrainingBlock.self, Exercise.self, GymProfile.self, Shoe.self,
-        ReadinessCheckin.self, FeedbackItem.self, PadelMatch.self, Workout.self,
+        ReadinessCheckin.self, FeedbackItem.self, PadelMatch.self,
+        StepBucket.self, AppSettings.self, Workout.self,
         WorkoutExercise.self, WorkoutSet.self, EnduranceStepRecord.self,
         BrickLeg.self, EnduranceTelemetry.self, OutboxEntry.self, SyncCursor.self,
     ]

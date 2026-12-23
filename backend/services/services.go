@@ -7,6 +7,7 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 
+	"app/services/appsettings"
 	"app/services/exercises"
 	"app/services/feedback"
 	"app/services/guardrails"
@@ -16,11 +17,13 @@ import (
 	"app/services/progression"
 	"app/services/readinesscheckins"
 	"app/services/shoes"
+	"app/services/steps"
 	"app/services/trainingblocks"
 	"app/services/workouts"
 )
 
 type Services struct {
+	AppSettings       *appsettings.Service
 	Exercises         *exercises.Service
 	Feedback          *feedback.Service
 	GymProfiles       *gymprofiles.Service
@@ -29,6 +32,7 @@ type Services struct {
 	Progression       *progression.Service
 	ReadinessCheckins *readinesscheckins.Service
 	Shoes             *shoes.Service
+	Steps             *steps.Service
 	TrainingBlocks    *trainingblocks.Service
 	Workouts          *workouts.Service
 }
@@ -63,6 +67,8 @@ func New(env *config.Env, app *laravel.App) Services {
 	}
 
 	return Services{
+		AppSettings: appsettings.New(),
+		Steps:       steps.New(),
 		Exercises:   exercises.New(),
 		GymProfiles: gymprofiles.New(),
 		Shoes:       shoes.New(),
