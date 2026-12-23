@@ -68,13 +68,18 @@ public enum StepBuckets {
         bytes[6] = (bytes[6] & 0x0f) | 0x50
         bytes[8] = (bytes[8] & 0x3f) | 0x80
         let hex = bytes.map { String(format: "%02x", $0) }.joined()
-        let formatted = [
-            String(hex.prefix(8)),
-            String(hex.dropFirst(8).prefix(4)),
-            String(hex.dropFirst(12).prefix(4)),
-            String(hex.dropFirst(16).prefix(4)),
-            String(hex.dropFirst(20)),
-        ].joined(separator: "-")
+        // Break the UUID grouping into distinct sub-expressions:
+        // CI's Swift compiler times out type-checking the
+        // array-literal of slice expressions in one go.
+        func slice(_ start: Int, _ length: Int) -> String {
+            let lower = hex.index(hex.startIndex, offsetBy: start)
+            let upper = hex.index(lower, offsetBy: length)
+            return String(hex[lower..<upper])
+        }
+        let parts: [String] = [
+            slice(0, 8), slice(8, 4), slice(12, 4), slice(16, 4), slice(20, 12),
+        ]
+        let formatted = parts.joined(separator: "-")
         return UUID(uuidString: formatted) ?? UUID()
     }
 
