@@ -177,8 +177,19 @@ public final class WorkoutLogger {
             return
         }
         let stamp = nextStamp()
+        let group = workoutExercise.supersetGroup
         workout.workoutExercises =
             (workout.workoutExercises ?? []).filter { $0 !== workoutExercise }
+        // A superset of one is no superset: clear the label when
+        // removing this exercise leaves a single live member (#34).
+        if let group {
+            let remaining = (workout.workoutExercises ?? [])
+                .filter { $0.supersetGroup == group && $0.deletedAt == nil }
+            if remaining.count == 1 {
+                remaining.first?.supersetGroup = nil
+                remaining.first?.clientUpdatedAt = stamp
+            }
+        }
         for (index, exercise) in orderedExercises(of: workout).enumerated() {
             exercise.orderIndex = index
             exercise.clientUpdatedAt = stamp
@@ -282,6 +293,130 @@ public final class WorkoutLogger {
             set.completedAt = nil
             try persist(set, in: context)
         }
+    }
+
+    // MARK: - Session notes (#34)
+
+    /// Sets the per-session notes (`workouts.notes`): trimmed,
+    /// empty becomes nil, then saves and queues the workout. A
+    /// value equal to the current notes is a no-op. The note and
+    /// its outbox entry commit in one save; on failure the
+    /// context rolls back both, so no staged upsert survives to
+    /// queue the rejected note later and retrying the same draft
+    /// cannot hit the equality guard.
+    public func setNotes(
+        _ notes: String?, on workout: Workout, in context: ModelContext
+    ) throws {
+        let trimmed = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = (trimmed?.isEmpty == true) ? nil : trimmed
+        guard normalized != workout.notes else { return }
+        workout.notes = normalized
+        workout.clientUpdatedAt = nextStamp()
+        do {
+            if let syncEngine {
+                try syncEngine.enqueueAll(
+                    [try OutboxWrite.upsert(workout.dto)], in: context)
+            }
+            try context.save()
+            syncEngine?.refreshPendingCount()
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
+    // MARK: - Exercise swap, supersets (#34)
+
+    /// Swaps a workout exercise for another library exercise,
+    /// keeping its sets, order, and types: only the exercise
+    /// changes. Weight/reps/RIR actuals clear, so values seeded
+    /// or entered for the old exercise never pose as the
+    /// replacement's. The caller filters/ranks candidates with
+    /// `WorkoutLogging.swapCandidates`. Slots with a completed
+    /// set refuse the swap: the completed sets would otherwise
+    /// become history for the wrong exercise.
+    public func swapExercise(
+        _ workoutExercise: WorkoutExercise, to replacement: Exercise,
+        in context: ModelContext
+    ) throws {
+        let hasCompletedSet = (workoutExercise.workoutSets ?? [])
+            .contains { $0.deletedAt == nil && $0.completedAt != nil }
+        guard replacement.deletedAt == nil, !hasCompletedSet,
+              replacement.id != workoutExercise.exerciseId else { return }
+        let stamp = nextStamp()
+        workoutExercise.exerciseId = replacement.id
+        for set in (workoutExercise.workoutSets ?? [])
+            .filter({ $0.deletedAt == nil }) {
+            set.weightKg = nil
+            set.reps = nil
+            set.rir = nil
+            set.clientUpdatedAt = stamp
+        }
+        touch(workoutExercise, at: stamp)
+        try context.save()
+        if let workout = workoutExercise.workout {
+            try syncEngine?.enqueue(workout.dto)
+        }
+    }
+
+    /// Groups two adjacent exercises into a new superset: both
+    /// receive the same fresh `superset_group` label; either
+    /// exercise's previous group keeps the label on its remaining
+    /// members. Already sharing a group is a no-op.
+    public func groupIntoSuperset(
+        _ first: WorkoutExercise, with second: WorkoutExercise,
+        in context: ModelContext
+    ) throws {
+        guard first.id != second.id, first.workoutId == second.workoutId,
+              let workout = first.workout else { return }
+        if let group = first.supersetGroup, group == second.supersetGroup {
+            return
+        }
+        let ordered = orderedExercises(of: workout)
+        guard let firstIndex = ordered.firstIndex(where: { $0 === first }),
+              let secondIndex = ordered.firstIndex(where: { $0 === second }),
+              abs(firstIndex - secondIndex) == 1 else { return }
+        let previousGroups = Set(
+            [first.supersetGroup, second.supersetGroup].compactMap { $0 })
+        let label = WorkoutLogging.nextSupersetGroupLabel(
+            in: ordered.map { $0.dto })
+        let stamp = nextStamp()
+        first.supersetGroup = label
+        second.supersetGroup = label
+        // Moving an exercise out of its old group can leave that
+        // group with one member; clear the label instead of
+        // syncing a superset of one (#34).
+        for previousGroup in previousGroups where previousGroup != label {
+            let remaining = ordered.filter {
+                $0.supersetGroup == previousGroup && $0.deletedAt == nil
+            }
+            if remaining.count < 2 {
+                for member in remaining {
+                    member.supersetGroup = nil
+                    member.clientUpdatedAt = stamp
+                }
+            }
+        }
+        touch(first, at: stamp)
+        touch(second, at: stamp)
+        try saveAndEnqueue(workout, in: context)
+    }
+
+    /// Removes every member of an exercise's superset group from
+    /// the group (`superset_group` nil for all of them).
+    public func ungroupSuperset(
+        _ workoutExercise: WorkoutExercise, in context: ModelContext
+    ) throws {
+        guard let group = workoutExercise.supersetGroup,
+              let workout = workoutExercise.workout else { return }
+        let stamp = nextStamp()
+        for member in (workout.workoutExercises ?? [])
+            .filter({ $0.supersetGroup == group }) {
+            member.supersetGroup = nil
+            member.clientUpdatedAt = stamp
+        }
+        workout.clientUpdatedAt = stamp
+        try saveAndEnqueue(workout, in: context)
     }
 
     // MARK: - Finish / discard

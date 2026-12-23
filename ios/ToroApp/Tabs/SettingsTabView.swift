@@ -1,3 +1,4 @@
+import SwiftData
 import SwiftUI
 import ToroKit
 
@@ -160,6 +161,7 @@ struct SettingsTabView: View {
                         }
                     }
                 }
+                GymProfileSettingsSection()
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -215,13 +217,12 @@ private struct SettingsRow: View {
 }
 
 #Preview {
+    let container = try! ToroSchema.makeContainer(inMemory: true) // swiftlint:disable:this force_try
     SettingsTabView()
         .environmentObject(ServerSettingsStore(tokenStore: InMemoryTokenStore()))
-        .environment(SyncEngine(
-            container: try! ToroSchema.makeContainer(inMemory: true),
-            apiProvider: { nil }
-        ))
+        .environment(SyncEngine(container: container, apiProvider: { nil }))
         .environment(HealthKitHealthStore())
         .environment(FeedbackContext())
         .environment(\.colorScheme, .dark)
+        .modelContainer(container)
 }

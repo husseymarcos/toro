@@ -367,4 +367,121 @@ public enum WorkoutLogging {
         parts.append("RIR \(formatRIR(suggestion.targetRIR))")
         return parts.joined(separator: " · ")
     }
+
+    // MARK: - Exercise swap by gym profile (#34)
+
+    /// Normalized equipment token for comparison: trimmed and
+    /// lowercased, mirroring the backend filter's case-insensitive
+    /// match (`services/exercises.equipmentAvailable`).
+    private static func equipmentToken(_ equipment: String) -> String {
+        equipment.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    /// Whether an exercise can be performed with `profile`'s
+    /// equipment. Nil or bodyweight equipment needs nothing and is
+    /// available in every profile; any other equipment must be
+    /// listed in the profile. A nil profile imposes no filter.
+    public static func equipmentAvailable(
+        _ equipment: String?, in profile: GymProfileDTO?
+    ) -> Bool {
+        guard let profile else { return true }
+        guard let equipment else { return true }
+        let token = equipmentToken(equipment)
+        if token.isEmpty || token == "bodyweight" { return true }
+        return (profile.equipment ?? []).contains {
+            equipmentToken($0) == token
+        }
+    }
+
+    /// Swap suggestions for `target`: live library exercises other
+    /// than the target itself that target the same primary muscle
+    /// (case-insensitive) and whose equipment the active profile
+    /// has, ranked exercises sharing the target's equipment first,
+    /// then name order.
+    public static func swapCandidates(
+        for target: ExerciseDTO, in library: [ExerciseDTO],
+        activeProfile: GymProfileDTO?
+    ) -> [ExerciseDTO] {
+        func sameEquipmentRank(of candidate: ExerciseDTO) -> Int {
+            let targetToken = target.equipment.map(equipmentToken)
+            let candidateToken = candidate.equipment.map(equipmentToken)
+            return targetToken == candidateToken ? 0 : 1
+        }
+        let muscle = target.primaryMuscle.lowercased()
+        return library
+            .filter {
+                $0.id != target.id && $0.deletedAt == nil
+                    && $0.primaryMuscle.lowercased() == muscle
+                    && equipmentAvailable($0.equipment, in: activeProfile)
+            }
+            .sorted {
+                (sameEquipmentRank(of: $0), $0.name.lowercased(),
+                 $0.id.uuidString)
+                    < (sameEquipmentRank(of: $1), $1.name.lowercased(),
+                       $1.id.uuidString)
+            }
+    }
+
+    // MARK: - Supersets (#34)
+
+    /// The first unused superset label (`A`, `B`, …, `Z`, `AA`, …)
+    /// among `exercises`, so a new group never collides with one a
+    /// synced workout already carries.
+    public static func nextSupersetGroupLabel(
+        in exercises: [WorkoutExerciseDTO]
+    ) -> String {
+        let used = Set(exercises.compactMap(\.supersetGroup))
+        var index = 0
+        while true {
+            let label = supersetLabel(at: index)
+            if !used.contains(label) { return label }
+            index += 1
+        }
+    }
+
+    private static func supersetLabel(at index: Int) -> String {
+        let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+        var remaining = index
+        var letters: [Character] = []
+        repeat {
+            letters.append(alphabet[remaining % 26])
+            remaining = remaining / 26 - 1
+        } while remaining >= 0
+        return String(letters.reversed())
+    }
+
+    /// The live members of superset `group`, in workout order.
+    public static func supersetMembers(
+        of group: String, in exercises: [WorkoutExerciseDTO]
+    ) -> [WorkoutExerciseDTO] {
+        exercises
+            .filter { $0.supersetGroup == group && $0.deletedAt == nil }
+            .sorted { $0.orderIndex < $1.orderIndex }
+    }
+
+    /// Set order for display (#34) within one superset group: its
+    /// members, in workout order, alternate set by set (first set
+    /// of each member, then second, …). Each entry identifies one
+    /// set by its workout exercise and `setIndex`.
+    public static func alternatingOrder(
+        forGroup group: String, in workout: WorkoutDTO
+    ) -> [(workoutExerciseId: UUID, setIndex: Int)] {
+        let members = supersetMembers(of: group, in: workout.workoutExercises)
+        func liveSets(of exercise: WorkoutExerciseDTO) -> [WorkoutSetDTO] {
+            exercise.workoutSets
+                .filter { $0.deletedAt == nil }
+                .sorted { $0.setIndex < $1.setIndex }
+        }
+        let setsByMember = members.map(liveSets(of:))
+        let rounds = setsByMember.map(\.count).max() ?? 0
+        var order: [(workoutExerciseId: UUID, setIndex: Int)] = []
+        for round in 0..<rounds {
+            for (memberIndex, member) in members.enumerated()
+            where round < setsByMember[memberIndex].count {
+                order.append(
+                    (member.id, setsByMember[memberIndex][round].setIndex))
+            }
+        }
+        return order
+    }
 }
