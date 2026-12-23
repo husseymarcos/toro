@@ -9,6 +9,11 @@ struct SettingsTabView: View {
     @State private var showingServerSettings = false
     // Shake-to-feedback (#53); same key ContentView observes.
     @AppStorage("feedback.shakeEnabled") private var shakeToFeedback = true
+    // Plate calculator (#35): bar + inventory, read by the sheet.
+    @AppStorage(PlateCalculator.barStorageKey) private var barText =
+        WorkoutLogging.formatWeightKg(PlateCalculator.defaultBarKg)
+    @AppStorage(PlateCalculator.inventoryStorageKey) private var inventoryText =
+        PlateCalculator.defaultInventoryText
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -60,11 +65,51 @@ struct SettingsTabView: View {
                     }
                 }
 
-                ToroEmptyState(
-                    systemImage: "gearshape.fill",
-                    title: "Nothing to configure yet",
-                    message: "Account settings will live here as the app grows."
-                )
+                ToroCard {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Plate calculator")
+                            .font(.toroHeading())
+                            .foregroundStyle(Color.fg)
+
+                        plateTextField(
+                            label: "Bar (kg)",
+                            text: $barText,
+                            keyboard: .decimalPad,
+                            identifier: "settings-bar-field",
+                            accessibilityLabel: "Bar weight in kilograms")
+                        plateTextField(
+                            label: "Plates available (kg)",
+                            text: $inventoryText,
+                            // decimalPad has no comma separator, so a
+                            // second plate size could never be typed.
+                            keyboard: .numbersAndPunctuation,
+                            identifier: "settings-inventory-field",
+                            accessibilityLabel: "Available plates in kilograms, comma separated")
+
+                        Text("Plates: comma-separated kg you can load, heaviest first. Defaults: \(WorkoutLogging.formatWeightKg(PlateCalculator.defaultBarKg)) kg bar; \(PlateCalculator.defaultInventoryText) kg plates.")
+                            .font(.toroCaption())
+                            .foregroundStyle(Color.muted)
+
+                        Button {
+                            barText = WorkoutLogging.formatWeightKg(
+                                PlateCalculator.defaultBarKg)
+                            inventoryText = PlateCalculator.defaultInventoryText
+                        } label: {
+                            Text("Reset to defaults")
+                                .font(.toroHeading())
+                                .foregroundStyle(Color.fg)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(Color.raised, in: Capsule())
+                                .overlay {
+                                    Capsule()
+                                        .strokeBorder(Color.line, lineWidth: 1)
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("settings-plates-reset")
+                    }
+                }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -73,6 +118,31 @@ struct SettingsTabView: View {
         .feedbackScreen("Settings")
         .sheet(isPresented: $showingServerSettings) {
             SettingsView(store: settingsStore, syncEngine: syncEngine)
+        }
+    }
+
+    private func plateTextField(
+        label: String, text: Binding<String>, keyboard: UIKeyboardType,
+        identifier: String, accessibilityLabel: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.toroLabel())
+                .foregroundStyle(Color.muted)
+            TextField("", text: text)
+                .keyboardType(keyboard)
+                .font(.toroBody())
+                .monospacedDigit()
+                .foregroundStyle(Color.fg)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(Color.canvas, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.line, lineWidth: 1)
+                }
+                .accessibilityLabel(accessibilityLabel)
+                .accessibilityIdentifier(identifier)
         }
     }
 }

@@ -316,6 +316,7 @@ private struct SetRowView: View {
     @State private var weightText: String
     @State private var repsText: String
     @State private var rirText: String
+    @State private var platePresentation: PlateCalculatorPresentation?
     @FocusState private var focusedField: Field?
 
     private enum Field: Hashable {
@@ -391,6 +392,28 @@ private struct SetRowView: View {
                 }
             }
 
+            // Plate calculator (#35): tapping opens the sheet
+            // prefilled with this set's weight.
+            Button {
+                platePresentation = PlateCalculatorPresentation(
+                    targetKg: currentWeightKg)
+            } label: {
+                Label("Plates", systemImage: "scalemass.fill")
+                    .font(.toroBody())
+                    .foregroundStyle(Color.fg)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 44)
+                    .background(Color.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.line, lineWidth: 1)
+                    }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Plates for set \(set.setIndex + 1)")
+            .accessibilityIdentifier("plate-calculator-button")
+
             HStack(spacing: 8) {
                 numberField(
                     label: "KG", text: $weightText, keyboard: .decimalPad,
@@ -421,6 +444,20 @@ private struct SetRowView: View {
                 Button("Done") { focusedField = nil }
             }
         }
+        .sheet(item: $platePresentation) { presentation in
+            PlateCalculatorView(presentation: presentation)
+        }
+    }
+
+    /// Weight the plate sheet starts from: the typed actual first,
+    /// then the saved set weight, then previous performance.
+    private var currentWeightKg: Double? {
+        let typed = weightText.trimmingCharacters(in: .whitespaces)
+        if let value = Double(typed.replacingOccurrences(of: ",", with: ".")),
+           value > 0 {
+            return value
+        }
+        return set.weightKg ?? previous?.weightKg
     }
 
     private var setTypeMenu: some View {
