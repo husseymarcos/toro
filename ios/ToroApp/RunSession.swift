@@ -192,7 +192,8 @@ final class RunSession<B: RunActivityBackend>: ObservableObject {
             run = RecordedRun(
                 samples: run.samples, startedAt: first.timestamp,
                 endedAt: last.timestamp,
-                pausedDurationSeconds: run.pausedDurationSeconds)
+                pausedDurationSeconds: run.pausedDurationSeconds,
+                pauses: run.pauses)
         }
         recordedRun = run
         phase = .finished
@@ -222,7 +223,8 @@ final class RunSession<B: RunActivityBackend>: ObservableObject {
         shoeId: UUID?,
         now: Date = Date(),
         context: ModelContext,
-        sync: SyncEngine
+        sync: SyncEngine,
+        avgHr: Double? = nil
     ) throws -> (workout: WorkoutDTO, telemetry: EnduranceTelemetryDTO) {
         guard let recordedRun else {
             throw RunSessionError.noRecording
@@ -237,7 +239,8 @@ final class RunSession<B: RunActivityBackend>: ObservableObject {
         let pair = RunCompletion.make(
             prior: priorWorkout, workoutID: workoutID, recorded: recordedRun,
             rpe: rpe, shoeId: shoeId,
-            telemetryID: existingTelemetry?.id ?? UUID(), now: now
+            telemetryID: existingTelemetry?.id ?? UUID(), now: now,
+            avgHr: avgHr
         )
         let writes = [
             try OutboxWrite.upsert(pair.workout),

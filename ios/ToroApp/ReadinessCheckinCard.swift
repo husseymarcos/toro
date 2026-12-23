@@ -12,8 +12,10 @@ import ToroKit
 /// and syncs when connectivity returns (ADR-0001).
 struct ReadinessCheckinCard: View {
     @Environment(SyncEngine.self) private var syncEngine
+    @Environment(HealthKitHealthStore.self) private var healthKitStore
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("health.importEnabled") private var healthImportEnabled = false
     @Query(sort: \ReadinessCheckin.date, order: .reverse)
     private var checkins: [ReadinessCheckin]
 
@@ -31,6 +33,23 @@ struct ReadinessCheckinCard: View {
     /// binding below, never by programmatic draft loads), so a
     /// late-arriving default does not overwrite or refill it.
     @State private var bodyweightEdited = false
+    /// Same guard for the sleep stepper, so a late-arriving
+    /// Apple Health default (#63) never moves a value the user
+    /// just picked.
+    @State private var sleepEdited = false
+    /// Set when Apple Health supplied the bodyweight default, so
+    /// a later history pull does not replace it with an older
+    /// Toro-logged weight.
+    @State private var healthWeightApplied = false
+
+    private var sleepBinding: Binding<Double> {
+        Binding(
+            get: { sleepHours },
+            set: {
+                sleepHours = $0
+                sleepEdited = true
+            })
+    }
 
     private var bodyweightBinding: Binding<String> {
         Binding(
@@ -89,7 +108,10 @@ struct ReadinessCheckinCard: View {
                 summary(todaysCheckin)
             }
         }
-        .onAppear { loadDraftIfNeeded() }
+        .onAppear {
+            loadDraftIfNeeded()
+            Task { await importHealthDefaults() }
+        }
         .onChange(of: today) { _, _ in
             // The view re-evaluated into a new local day: reload
             // the draft for it.
@@ -98,16 +120,25 @@ struct ReadinessCheckinCard: View {
         .onChange(of: scenePhase) { _, phase in
             // Returning to the foreground is the reliable daily
             // boundary (the clock alone does not re-evaluate the
-            // view): reload if the local day moved on.
-            if phase == .active, draftDay != today {
+            // view): reload if the local day moved on. On the same
+            // day, refresh the Health defaults instead — Health
+            // may have received the morning's weight or sleep
+            // since the card appeared; the field-edit guards keep
+            // anything the user already touched untouched.
+            guard phase == .active else { return }
+            if draftDay != today {
                 reloadDraftForCurrentDay()
+            } else {
+                Task { await importHealthDefaults() }
             }
         }
         .onChange(of: lastBodyweightKg) { _, new in
             // History arrived after the form appeared (initial
             // pull): fill the default only while the user has
             // not touched the field.
-            guard todaysCheckin == nil, !bodyweightEdited else { return }
+            guard todaysCheckin == nil, !bodyweightEdited,
+                  !healthWeightApplied
+            else { return }
             bodyweightText = new.map(Self.formatKg) ?? ""
         }
         .toolbar {
@@ -182,7 +213,7 @@ struct ReadinessCheckinCard: View {
                     .foregroundStyle(Color.fg)
             }
             Spacer()
-            Stepper("", value: $sleepHours, in: 0...24, step: 0.5)
+            Stepper("", value: sleepBinding, in: 0...24, step: 0.5)
                 .labelsHidden()
                 .accessibilityLabel("Sleep hours")
                 .accessibilityIdentifier("readiness.sleep")
@@ -333,13 +364,21 @@ struct ReadinessCheckinCard: View {
         draftDay = nil
         isEditing = nil
         bodyweightEdited = false
+        sleepEdited = false
+        healthWeightApplied = false
         loadDraftIfNeeded()
+        // A reload is a new day's draft (midnight rollover or
+        // foregrounding the morning after): refresh the Health
+        // defaults for it too, not only on first appearance.
+        Task { await importHealthDefaults() }
     }
 
     private func loadDraftIfNeeded() {
         guard draftDay != today else { return }
         draftDay = today
         bodyweightEdited = false
+        sleepEdited = false
+        healthWeightApplied = false
         if let todaysCheckin {
             loadDraft(from: todaysCheckin)
         } else {
@@ -351,8 +390,34 @@ struct ReadinessCheckinCard: View {
         }
     }
 
+    /// Apple Health defaults (#63): when the import toggle is on
+    /// and today has no check-in yet, last night's sleep and the
+    /// latest bodyweight pre-fill the form — each only while the
+    /// user has not touched that field, and never into a saved
+    /// check-in's edit draft. Best-effort: no grant or no samples
+    /// simply leaves the usual defaults in place.
+    private func importHealthDefaults() async {
+        guard healthImportEnabled, todaysCheckin == nil,
+              draftDay == today
+        else { return }
+        let day = today
+        guard let defaults = try? await HealthKitSync.readinessDefaults(
+            for: day, store: healthKitStore, enabled: true)
+        else { return }
+        guard draftDay == day, todaysCheckin == nil else { return }
+        if let kg = defaults.bodyweightKg, !bodyweightEdited {
+            bodyweightText = Self.formatKg(kg)
+            healthWeightApplied = true
+        }
+        if let hours = defaults.sleepHours, !sleepEdited {
+            sleepHours = hours
+        }
+    }
+
     private func loadDraft(from checkin: ReadinessCheckin) {
         bodyweightEdited = false
+        sleepEdited = false
+        healthWeightApplied = false
         sleepHours = checkin.sleepHours ?? 7
         soreness = checkin.soreness15 ?? 3
         energy = checkin.energy15 ?? 3
@@ -438,6 +503,7 @@ private extension View {
 
 #Preview {
     ReadinessCheckinCard()
+        .environment(HealthKitHealthStore())
         .environment(SyncEngine(
             container: try! ToroSchema.makeContainer(inMemory: true),
             apiProvider: { nil }

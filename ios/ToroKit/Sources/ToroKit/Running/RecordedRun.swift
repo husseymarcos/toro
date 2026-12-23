@@ -8,17 +8,23 @@ public struct RecordedRun: Equatable, Sendable {
     public var endedAt: Date
     /// Total time spent paused between `startedAt` and `endedAt`.
     public var pausedDurationSeconds: TimeInterval
+    /// The pause spans themselves, at the recorder's pause/resume
+    /// instants (#63 pause events). Empty for recordings that
+    /// never paused (or were assembled without a recorder).
+    public var pauses: [HealthTimeInterval]
 
     public init(
         samples: [RunSample],
         startedAt: Date,
         endedAt: Date,
-        pausedDurationSeconds: TimeInterval = 0
+        pausedDurationSeconds: TimeInterval = 0,
+        pauses: [HealthTimeInterval] = []
     ) {
         self.samples = samples
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.pausedDurationSeconds = pausedDurationSeconds
+        self.pauses = pauses
     }
 
     public var totalDistanceMeters: Double {

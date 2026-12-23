@@ -12,6 +12,10 @@ import Foundation
 /// fields move. For a free run (`prior` is nil) a new completed run
 /// workout is created at `workoutID`.
 public enum RunCompletion {
+    /// `avgHr` is the average heart rate imported from Apple
+    /// Health for the recording's window when available (#63);
+    /// the recorder itself carries no HR sensor, so it stays nil
+    /// unless the caller imported one.
     public static func make(
         prior: WorkoutDTO?,
         workoutID: UUID,
@@ -19,7 +23,8 @@ public enum RunCompletion {
         rpe: Double?,
         shoeId: UUID?,
         telemetryID: UUID,
-        now: Date
+        now: Date,
+        avgHr: Double? = nil
     ) -> (workout: WorkoutDTO, telemetry: EnduranceTelemetryDTO) {
         let workout: WorkoutDTO
         if var prior {
@@ -55,7 +60,7 @@ public enum RunCompletion {
             distanceM: recorded.totalDistanceMeters,
             avgPaceSecKm: recorded.avgPaceSecPerKm,
             elevationGainM: recorded.elevationGainMeters,
-            avgHr: nil,
+            avgHr: avgHr,
             splits: recorded.splits.isEmpty ? nil : recorded.splits,
             routePolyline: recorded.samples.count > 1 ? recorded.polyline : nil,
             createdAt: now,

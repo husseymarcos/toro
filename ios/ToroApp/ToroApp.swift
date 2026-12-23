@@ -7,6 +7,9 @@ import ToroKit
 struct ToroApp: App {
     @StateObject private var settingsStore = ServerSettingsStore()
     @State private var syncEngine: SyncEngine
+    // Apple Health store (#63): views reach it through the
+    // environment, like the sync engine.
+    @State private var healthKitStore: HealthKitHealthStore
     // Screens register their name (and active workout) here so a
     // feedback report captures where it was written (#53).
     @State private var feedbackContext: FeedbackContext
@@ -34,6 +37,7 @@ struct ToroApp: App {
             apiProvider: { (try? store.makeClient()) ?? nil }
         )
         _syncEngine = State(initialValue: engine)
+        _healthKitStore = State(initialValue: HealthKitHealthStore())
         _feedbackContext = State(initialValue: FeedbackContext())
 
         // BGTaskScheduler requires registration before launch
@@ -207,6 +211,7 @@ struct ToroApp: App {
                 .environmentObject(settingsStore)
                 .preferredColorScheme(.dark)
                 .environment(syncEngine)
+                .environment(healthKitStore)
                 .environment(feedbackContext)
         }
         .modelContainer(modelContainer)

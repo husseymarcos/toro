@@ -313,6 +313,7 @@ struct TodayTabView: View {
 
 #Preview {
     TodayTabView()
+    .environment(HealthKitHealthStore())
     .environment(FeedbackContext())
     .environment(SyncEngine(
         container: try! ToroSchema.makeContainer(inMemory: true),
