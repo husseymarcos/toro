@@ -234,10 +234,33 @@ final class ToroAppUITests: XCTestCase {
         let finish = app.buttons["Finish workout"]
         XCTAssertTrue(finish.waitForExistence(timeout: 10))
         finish.tap()
+
+        // Finishing replaces the logger with the post-workout
+        // summary (#38), computed locally with no server: the
+        // first-ever set for this exercise is a PR on every metric.
+        let summary = app.descendants(matching: .any)["workout-summary-screen"]
+        XCTAssertTrue(
+            summary.waitForExistence(timeout: 10),
+            "Finishing must open the post-workout summary")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["workout-summary-prs"]
+                .waitForExistence(timeout: 10),
+            "A first completed set should show PRs")
+        settle()
+        capture(app, named: "workout-summary")
+
+        let summaryDone = app.buttons["workout-summary-done"]
+        XCTAssertTrue(summaryDone.waitForExistence(timeout: 10))
+        summaryDone.tap()
+        let dismissed = expectation(
+            for: NSPredicate(format: "exists == false"),
+            evaluatedWith: summary
+        )
+        wait(for: [dismissed], timeout: 10)
         XCTAssertTrue(
             app.buttons["start-empty-workout-button"]
                 .waitForExistence(timeout: 10),
-            "Finishing must return to Today with no active workout")
+            "Summary Done must return to Today with no active workout")
     }
 
     /// Waits for the picker's name field, helping it along

@@ -284,6 +284,31 @@ public final class SyncEngine {
         return ((try? context.fetchCount(descriptor)) ?? 0) > 0
     }
 
+    /// Fetches the server-computed post-workout summary (#38) through
+    /// the currently configured client. Throws when no server is
+    /// configured or the request fails; callers fall back to the
+    /// local computation in `WorkoutSummaryCalculator`, which
+    /// mirrors the server rules.
+    public func workoutSummary(workoutId: UUID) async throws -> WorkoutSummaryDTO {
+        guard let api = apiProvider() else {
+            throw ToroAPIError.invalidResponse
+        }
+        return try await api.workoutSummary(workoutId: workoutId)
+    }
+
+    /// The server summary once the finished workout's write has been
+    /// acknowledged (#38): syncs first, then fetches only when no
+    /// outbox entry for the workout remains. A summary fetched while
+    /// the finish is still queued would 404 for a new lift or return
+    /// stale totals for a planned one, so any pending state (offline,
+    /// no server, rejected push) yields nil and the caller keeps the
+    /// local computation.
+    public func refreshedWorkoutSummary(workoutId: UUID) async -> WorkoutSummaryDTO? {
+        await syncNow()
+        guard !hasPendingChange(for: workoutId) else { return nil }
+        return try? await workoutSummary(workoutId: workoutId)
+    }
+
     /// Re-reads the outbox size (e.g. after rows were pushed by an
     /// older engine instance on the same store).
     public func refreshPendingCount() {
@@ -406,17 +431,24 @@ public final class SyncEngine {
         case gone
     }
 
-    /// Replays due entries in enqueue order until the queue drains
-    /// or a pass makes no progress. Returns the first error seen.
+    /// Replays due entries until the queue drains or a pass makes
+    /// no progress. Returns the first error seen. Pending exercises
+    /// push before workouts: a workout aggregate references
+    /// exercise rows the server validates on upsert, so a custom
+    /// exercise created mid-workout must land first even though the
+    /// workout was queued earlier (its coalesced updates keep the
+    /// original queue position).
     private func pushAll(_ api: any ToroAPI) async -> String? {
         var firstError: String?
         passes: while true {
             let listing = ModelContext(container)
-            let entries = (try? listing.fetch(
+            let queued = (try? listing.fetch(
                 FetchDescriptor<OutboxEntry>(
                     sortBy: [SortDescriptor(\OutboxEntry.sequence)]
                 )
             )) ?? []
+            let entries = queued.filter { $0.resourcePath == ExerciseDTO.resourcePath }
+                + queued.filter { $0.resourcePath != ExerciseDTO.resourcePath }
             if entries.isEmpty { break }
             var progressed = false
 
