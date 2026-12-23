@@ -25,12 +25,14 @@ public struct HealthAuthorizationRequest: OptionSet, Sendable {
     public static let readSleep = HealthAuthorizationRequest(rawValue: 1 << 2)
     /// Read heart-rate samples for a run's average HR.
     public static let readHeartRate = HealthAuthorizationRequest(rawValue: 1 << 3)
+    /// Read step-count and walking-distance samples (#80).
+    public static let readSteps = HealthAuthorizationRequest(rawValue: 1 << 4)
 
     public static let readiness: HealthAuthorizationRequest = [
         .readBodyweight, .readSleep,
     ]
     public static let all: HealthAuthorizationRequest = [
-        .shareWorkouts, .readiness, .readHeartRate,
+        .shareWorkouts, .readiness, .readHeartRate, .readSteps,
     ]
 }
 
@@ -170,6 +172,14 @@ public protocol HealthKitSyncStore: Sendable {
 
     /// Heart-rate samples (bpm) in `[start, end]`, oldest first.
     func heartRateSamples(from start: Date, to end: Date) async throws -> [HealthTimedValue]
+
+    /// Step-count samples (count per sample interval) starting
+    /// in `[start, end]`, oldest first (#80).
+    func stepSamples(from start: Date, to end: Date) async throws -> [HealthTimedValue]
+
+    /// Walking/running-distance samples (metres per sample
+    /// interval) starting in `[start, end]`, oldest first (#80).
+    func walkingDistanceSamples(from start: Date, to end: Date) async throws -> [HealthTimedValue]
 }
 
 /// HealthKit sync rules (issue #63): export mapping with

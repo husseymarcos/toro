@@ -3934,6 +3934,284 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/step-buckets/{id}:
+    put:
+      tags:
+      - Steps
+      operationId: upsertStepBucket
+      summary: Create or replace an hourly step bucket
+      description: 'Idempotent upsert (ADR-0001): creates the hourly step bucket or replaces it in full. The {id} path
+        parameter must match the body''s id, otherwise the request fails validation. Server-managed `created_at`/`updated_at`/`deleted_at`
+        are not accepted; the server sets them (use DELETE to soft-delete). Conflicts resolve last-write-wins on
+        `client_updated_at`: a stale write is accepted but superseded, and the stored row is returned. Against a
+        tombstone, a strictly newer `client_updated_at` restores the row (the server clears `deleted_at`); an older
+        or equal write leaves the tombstone in place. Replaying the same request is a no-op. The iOS importer derives
+        each bucket''s id deterministically from its date+hour, so re-importing an hour upserts the same row.
+        Buckets are context only: they never feed the training load model.'
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StepBucketUpsertRequest'
+            example:
+              id: 99999999-9999-4999-8999-999999999991
+              date: '2026-12-09'
+              hour: 8
+              steps: 320
+              distance_m: 250.5
+              client_updated_at: '2026-12-09T09:30:00Z'
+      responses:
+        '200':
+          description: Existing step bucket replaced; the stored row is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StepBucket'
+        '201':
+          description: New step bucket created; the stored row is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StepBucket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    get:
+      tags:
+      - Steps
+      operationId: getStepBucket
+      summary: Get one step bucket by id
+      description: Returns the stored row, including soft-deleted rows (check `deleted_at`) so clients can reconcile
+        local state. Returns 404 only when no row with that id exists.
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      responses:
+        '200':
+          description: The requested step bucket.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StepBucket'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+      - Steps
+      operationId: deleteStepBucket
+      summary: Soft-delete a step bucket
+      description: 'Soft-deletes the step bucket: on a winning delete (supplied `client_updated_at` strictly newer than
+        the stored one; server receipt time when omitted) sets `deleted_at` (tombstone), `updated_at` to now, and
+        `client_updated_at` to the mutation timestamp, then returns the row. A winning repeat delete against an
+        existing tombstone keeps the original `deleted_at` but advances `client_updated_at` and `updated_at`, so
+        an intervening PUT cannot restore the row. A stale delete (at or before the stored `client_updated_at`)
+        is a no-op returning the current row, which may still be live; a strictly newer PUT restores a tombstoned
+        row (clears `deleted_at`). Hard deletes are never sent over the API (ADR-0001). Tombstones are included
+        in delta pulls so offline clients learn about the deletion.'
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      - $ref: '#/components/parameters/ClientUpdatedAt'
+      responses:
+        '200':
+          description: Returns the current row. A stale delete leaves it unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StepBucket'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/step-buckets:
+    get:
+      tags:
+      - Steps
+      operationId: listStepBuckets
+      summary: List step buckets (delta pull)
+      description: 'Delta pull (ADR-0001): returns every row changed at or after `updated_since` (inclusive), soft-deleted
+        rows included. Omit `updated_since` for a full pull. Clients persist the newest `updated_at` seen, pass
+        it back on the next sync, and apply results idempotently keyed by `id` (boundary rows may repeat across
+        pulls). Single-user data set; no pagination in v1.'
+      parameters:
+      - $ref: '#/components/parameters/UpdatedSince'
+      responses:
+        '200':
+          description: Changed step buckets, including soft-deleted rows.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StepBucket'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/steps/summary:
+    get:
+      tags:
+      - Steps
+      - Derived
+      operationId: getStepSummary
+      summary: Derived step summary (daily, hourly, weekly, goal)
+      description: 'Derived read: sums the stored hourly step buckets into the fixed daily goal, one day''s 24 hourly
+        buckets (`date`, today by default; `today_steps` is that day''s total), daily totals for every day in
+        [`from`, `to`] (zero-filled where a day has no buckets; defaults to the trailing seven days ending today),
+        and the ISO weeks (Monday start) overlapping the range, counting only buckets inside the range. Computed
+        on read; nothing is stored. Buckets are context only and never feed the training load model.'
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+        description: First day of the daily/weekly range (YYYY-MM-DD); defaults to seven days before today.
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+        description: Last day of the daily/weekly range (YYYY-MM-DD); defaults to today. Must be on or after `from`;
+          the range spans at most 366 days.
+      - name: date
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date
+        description: Day for the hourly view (YYYY-MM-DD); defaults to today. May sit outside [`from`, `to`].
+      responses:
+        '200':
+          description: The derived step summary.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StepSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/app-settings/{id}:
+    put:
+      tags:
+      - Settings
+      operationId: upsertAppSettings
+      summary: Create or replace the app settings
+      description: 'Idempotent upsert (ADR-0001): creates the singleton settings row or replaces it in full. The {id}
+        path parameter must match the body''s id, otherwise the request fails validation. Server-managed `created_at`/`updated_at`/`deleted_at`
+        are not accepted; the server sets them (use DELETE to soft-delete). Conflicts resolve last-write-wins on
+        `client_updated_at`: a stale write is accepted but superseded, and the stored row is returned. Against a
+        tombstone, a strictly newer `client_updated_at` restores the row (the server clears `deleted_at`); an older
+        or equal write leaves the tombstone in place. Replaying the same request is a no-op. Toro is single-user:
+        every client addresses the one row by the well-known id 5a17e771-0080-4000-8000-000000000080.'
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppSettingsUpsertRequest'
+            example:
+              id: 5a17e771-0080-4000-8000-000000000080
+              daily_step_goal: 8000
+              client_updated_at: '2026-12-09T09:30:00Z'
+      responses:
+        '200':
+          description: Existing app settings replaced; the stored row is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppSettings'
+        '201':
+          description: New app settings created; the stored row is returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    get:
+      tags:
+      - Settings
+      operationId: getAppSettings
+      summary: Get the app settings by id
+      description: Returns the stored row, including soft-deleted rows (check `deleted_at`) so clients can reconcile
+        local state. Returns 404 only when no row with that id exists.
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      responses:
+        '200':
+          description: The requested app settings.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+      - Settings
+      operationId: deleteAppSettings
+      summary: Soft-delete the app settings
+      description: 'Soft-deletes the app settings: on a winning delete (supplied `client_updated_at` strictly newer than
+        the stored one; server receipt time when omitted) sets `deleted_at` (tombstone), `updated_at` to now, and
+        `client_updated_at` to the mutation timestamp, then returns the row. A winning repeat delete against an
+        existing tombstone keeps the original `deleted_at` but advances `client_updated_at` and `updated_at`, so
+        an intervening PUT cannot restore the row. A stale delete (at or before the stored `client_updated_at`)
+        is a no-op returning the current row, which may still be live; a strictly newer PUT restores a tombstoned
+        row (clears `deleted_at`). Hard deletes are never sent over the API (ADR-0001). Tombstones are included
+        in delta pulls so offline clients learn about the deletion.'
+      parameters:
+      - $ref: '#/components/parameters/ResourceId'
+      - $ref: '#/components/parameters/ClientUpdatedAt'
+      responses:
+        '200':
+          description: Returns the current row. A stale delete leaves it unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/app-settings:
+    get:
+      tags:
+      - Settings
+      operationId: listAppSettings
+      summary: List app settings (delta pull)
+      description: 'Delta pull (ADR-0001): returns every row changed at or after `updated_since` (inclusive), soft-deleted
+        rows included. Omit `updated_since` for a full pull. Clients persist the newest `updated_at` seen, pass
+        it back on the next sync, and apply results idempotently keyed by `id` (boundary rows may repeat across
+        pulls). Single-user data set; no pagination in v1.'
+      parameters:
+      - $ref: '#/components/parameters/UpdatedSince'
+      responses:
+        '200':
+          description: Changed app settings, including soft-deleted rows.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AppSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /api/exercises/{id}/progression-suggestion:
     get:
       tags:
@@ -6801,6 +7079,302 @@ components:
           format: date-time
           description: Client-supplied write time (UTC, RFC 3339) used for last-write-wins conflict resolution.
       additionalProperties: false
+    StepBucket:
+      type: object
+      description: 'One hour of step counts imported from Apple Health (issue #80). The storage grain is the hour;
+        daily totals and weekly trends are sums over buckets, derived on read. Context only: buckets never feed
+        the training load model. The iOS importer derives `id` deterministically from `date`+`hour`.'
+      required:
+      - id
+      - date
+      - hour
+      - steps
+      - created_at
+      - updated_at
+      - deleted_at
+      - client_updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Client-generated primary key (UUID), derived deterministically from date+hour by the importer.
+        date:
+          type: string
+          format: date
+          description: Local calendar date the hour belongs to (YYYY-MM-DD), in the importing device''s time zone.
+        hour:
+          type: integer
+          minimum: 0
+          maximum: 23
+          description: Local hour of day, 0-23.
+        steps:
+          type: integer
+          minimum: 0
+          description: Step count recorded in that hour.
+        distance_m:
+          type:
+          - number
+          - 'null'
+          minimum: 0
+          description: Walking distance recorded in that hour, in metres; null when Health has none for the hour.
+        created_at:
+          type: string
+          format: date-time
+          description: Server-set creation timestamp (UTC, RFC 3339). Present in responses; not accepted on upsert.
+        updated_at:
+          type: string
+          format: date-time
+          description: Server-set last-write timestamp (UTC, RFC 3339); also the delta-pull cursor. Present in responses;
+            not accepted on upsert.
+        deleted_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Soft-delete tombstone set by DELETE; null while the row is live. Present in responses; not
+            accepted on upsert.
+        client_updated_at:
+          type: string
+          format: date-time
+          description: Client-supplied write time (UTC, RFC 3339) used for last-write-wins conflict resolution.
+      example:
+        id: 99999999-9999-4999-8999-999999999991
+        date: '2026-12-09'
+        hour: 8
+        steps: 320
+        distance_m: 250.5
+        created_at: '2026-12-09T08:05:00Z'
+        updated_at: '2026-12-09T09:31:00Z'
+        deleted_at: null
+        client_updated_at: '2026-12-09T09:30:00Z'
+    StepBucketUpsertRequest:
+      type: object
+      description: 'Upsert payload for a step bucket (`PUT /api/step-buckets/{id}`): writable fields plus `client_updated_at`.
+        Server-managed `created_at`/`updated_at`/`deleted_at` are excluded; the server sets them.'
+      required:
+      - id
+      - date
+      - hour
+      - steps
+      - client_updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Client-generated primary key (UUID), derived deterministically from date+hour by the importer.
+        date:
+          type: string
+          format: date
+          description: Local calendar date the hour belongs to (YYYY-MM-DD).
+        hour:
+          type: integer
+          minimum: 0
+          maximum: 23
+          description: Local hour of day, 0-23.
+        steps:
+          type: integer
+          minimum: 0
+          description: Step count recorded in that hour.
+        distance_m:
+          type:
+          - number
+          - 'null'
+          minimum: 0
+          description: Walking distance in that hour, in metres; null when Health has none for the hour.
+        client_updated_at:
+          type: string
+          format: date-time
+          description: Client-supplied write time (UTC, RFC 3339) used for last-write-wins conflict resolution.
+      additionalProperties: false
+    AppSettings:
+      type: object
+      description: 'The synced singleton settings row (issue #80). Toro is single-user, so there is exactly one row,
+        addressed by the well-known id 5a17e771-0080-4000-8000-000000000080. Carries the fixed daily step goal:
+        one goal that stays constant regardless of training days.'
+      required:
+      - id
+      - created_at
+      - updated_at
+      - deleted_at
+      - client_updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Client-generated primary key (UUID); the well-known singleton id.
+        daily_step_goal:
+          type:
+          - integer
+          - 'null'
+          minimum: 1
+          description: Fixed daily step goal applied every day; null when unset.
+        created_at:
+          type: string
+          format: date-time
+          description: Server-set creation timestamp (UTC, RFC 3339). Present in responses; not accepted on upsert.
+        updated_at:
+          type: string
+          format: date-time
+          description: Server-set last-write timestamp (UTC, RFC 3339); also the delta-pull cursor. Present in responses;
+            not accepted on upsert.
+        deleted_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Soft-delete tombstone set by DELETE; null while the row is live. Present in responses; not
+            accepted on upsert.
+        client_updated_at:
+          type: string
+          format: date-time
+          description: Client-supplied write time (UTC, RFC 3339) used for last-write-wins conflict resolution.
+      example:
+        id: 5a17e771-0080-4000-8000-000000000080
+        daily_step_goal: 8000
+        created_at: '2026-12-09T08:05:00Z'
+        updated_at: '2026-12-09T09:31:00Z'
+        deleted_at: null
+        client_updated_at: '2026-12-09T09:30:00Z'
+    AppSettingsUpsertRequest:
+      type: object
+      description: 'Upsert payload for the app settings (`PUT /api/app-settings/{id}`): writable fields plus `client_updated_at`.
+        Server-managed `created_at`/`updated_at`/`deleted_at` are excluded; the server sets them.'
+      required:
+      - id
+      - client_updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Client-generated primary key (UUID); the well-known singleton id.
+        daily_step_goal:
+          type:
+          - integer
+          - 'null'
+          minimum: 1
+          description: Fixed daily step goal applied every day; null when unset.
+        client_updated_at:
+          type: string
+          format: date-time
+          description: Client-supplied write time (UTC, RFC 3339) used for last-write-wins conflict resolution.
+      additionalProperties: false
+    StepSummary:
+      type: object
+      description: 'Derived step read (issue #80), computed on read from the stored hourly buckets; nothing is stored.
+        Never feeds the training load model.'
+      required:
+      - from
+      - to
+      - on
+      - goal
+      - today_steps
+      - hourly
+      - daily
+      - weekly
+      properties:
+        from:
+          type: string
+          format: date
+          description: First day of the daily/weekly range (YYYY-MM-DD).
+        to:
+          type: string
+          format: date
+          description: Last day of the daily/weekly range (YYYY-MM-DD).
+        on:
+          type: string
+          format: date
+          description: Day the hourly view describes (YYYY-MM-DD); `today_steps` is this day''s total.
+        goal:
+          type:
+          - integer
+          - 'null'
+          minimum: 1
+          description: The fixed daily step goal from Settings; null when unset.
+        today_steps:
+          type: integer
+          minimum: 0
+          description: Total steps on the `on` day, summed over its hourly buckets.
+        hourly:
+          type: array
+          description: All 24 hours of the `on` day, oldest hour first; hours without a bucket read zero.
+          items:
+            $ref: '#/components/schemas/StepSummaryHour'
+        daily:
+          type: array
+          description: Daily totals for every day in [`from`, `to`], oldest first; days without buckets read zero.
+          items:
+            $ref: '#/components/schemas/StepSummaryDay'
+        weekly:
+          type: array
+          description: ISO-week totals (Monday start) overlapping [`from`, `to`], oldest first, counting only
+            buckets inside the range.
+          items:
+            $ref: '#/components/schemas/StepSummaryWeek'
+    StepSummaryHour:
+      type: object
+      required:
+      - hour
+      - steps
+      - distance_m
+      properties:
+        hour:
+          type: integer
+          minimum: 0
+          maximum: 23
+          description: Local hour of day, 0-23.
+        steps:
+          type: integer
+          minimum: 0
+          description: Steps recorded in that hour; zero when the day has no bucket for it.
+        distance_m:
+          type:
+          - number
+          - 'null'
+          minimum: 0
+          description: Walking distance in that hour, in metres; null when none was recorded.
+    StepSummaryDay:
+      type: object
+      required:
+      - date
+      - steps
+      - distance_m
+      properties:
+        date:
+          type: string
+          format: date
+          description: Calendar date (YYYY-MM-DD).
+        steps:
+          type: integer
+          minimum: 0
+          description: Summed steps that day over its hourly buckets; zero when none were recorded.
+        distance_m:
+          type:
+          - number
+          - 'null'
+          minimum: 0
+          description: Summed walking distance that day, in metres; null when no bucket recorded a distance.
+    StepSummaryWeek:
+      type: object
+      required:
+      - week_start
+      - steps
+      - distance_m
+      properties:
+        week_start:
+          type: string
+          format: date
+          description: Monday of the ISO week (YYYY-MM-DD).
+        steps:
+          type: integer
+          minimum: 0
+          description: Summed steps in the queried range that fall in this week.
+        distance_m:
+          type:
+          - number
+          - 'null'
+          minimum: 0
+          description: Summed walking distance in the queried range that fall in this week, in metres; null when
+            no bucket recorded a distance.
     ProgressionSuggestion:
       type: object
       description: Derived next-session targets for one exercise (double progression / RIR-based, SPEC §3.1). Computed

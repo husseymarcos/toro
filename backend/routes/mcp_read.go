@@ -121,6 +121,16 @@ type trainingSummaryOutput struct {
 	CTL               float64            `json:"ctl" jsonschema:"chronic training load at to_date: 42-day EWMA of daily training stress over all completed history (fitness), on the TSS scale"`
 	TSB               float64            `json:"tsb" jsonschema:"training stress balance at to_date: CTL minus ATL (form), on the TSS scale"`
 	DailyTrainingLoad []dailyLoadOutput  `json:"daily_training_load" jsonschema:"one entry per day in the window, oldest first: daily training stress with ATL, CTL, and TSB folded from all prior completed history, so values do not depend on the window start"`
+	DailySteps        []dailyStepsOutput `json:"daily_steps" jsonschema:"context only (never feeds ATL/CTL/TSB): one entry per day in the window that recorded step buckets, oldest first, with summed steps and walking distance"`
+	TotalSteps        int64              `json:"total_steps" jsonschema:"context only: total recorded steps across the days in daily_steps (0 when none recorded)"`
+	AverageDailySteps *float64           `json:"average_daily_steps" jsonschema:"context only: mean steps over the days in daily_steps, null when no day recorded steps"`
+	DailyStepGoal     *int64             `json:"daily_step_goal" jsonschema:"the fixed daily step goal from Settings, null when unset; context only, it does not change training load"`
+}
+
+type dailyStepsOutput struct {
+	Date      string   `json:"date" jsonschema:"calendar date, YYYY-MM-DD"`
+	Steps     int64    `json:"steps" jsonschema:"summed step count that day over its hourly buckets"`
+	DistanceM *float64 `json:"distance_m" jsonschema:"summed walking distance that day in metres (m), null when no bucket recorded a distance"`
 }
 
 // getTrainingSummary aggregates the trailing window through the
@@ -143,6 +153,16 @@ func getTrainingSummary(ctx context.Context, _ *mcp.CallToolRequest, in training
 	if err != nil {
 		return nil, trainingSummaryOutput{}, err
 	}
+	// Steps are context only (#80): read them alongside the
+	// summary, never into the load calculation above.
+	stepStats, err := svc.Steps.WindowStats(ctx, summary.From, summary.To)
+	if err != nil {
+		return nil, trainingSummaryOutput{}, err
+	}
+	stepGoal, err := svc.AppSettings.DailyStepGoal(ctx)
+	if err != nil {
+		return nil, trainingSummaryOutput{}, err
+	}
 
 	trend := make([]weeklyKmOutput, 0, len(summary.WeeklyKmTrend))
 	for _, week := range summary.WeeklyKmTrend {
@@ -154,6 +174,14 @@ func getTrainingSummary(ctx context.Context, _ *mcp.CallToolRequest, in training
 	setsPerMuscle := summary.SetsPerMuscle
 	if setsPerMuscle == nil {
 		setsPerMuscle = map[string]float64{}
+	}
+	dailySteps := make([]dailyStepsOutput, 0, len(stepStats.Daily))
+	for _, day := range stepStats.Daily {
+		dailySteps = append(dailySteps, dailyStepsOutput{
+			Date:      day.Date.Format("2006-01-02"),
+			Steps:     day.Steps,
+			DistanceM: day.DistanceM,
+		})
 	}
 	dailyLoad := make([]dailyLoadOutput, 0, len(summary.DailyLoad))
 	for _, day := range summary.DailyLoad {
@@ -184,6 +212,10 @@ func getTrainingSummary(ctx context.Context, _ *mcp.CallToolRequest, in training
 		CTL:               summary.CTL,
 		TSB:               summary.TSB,
 		DailyTrainingLoad: dailyLoad,
+		DailySteps:        dailySteps,
+		TotalSteps:        stepStats.TotalSteps,
+		AverageDailySteps: stepStats.AverageDailySteps,
+		DailyStepGoal:     stepGoal,
 	}, nil
 }
 

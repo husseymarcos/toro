@@ -142,6 +142,8 @@ Mounted directly on Laravel Go's `net/http` server using `github.com/modelcontex
 - `endurance_telemetry` — `id, workout_id, distance_m, avg_pace_sec_km, elevation_gain_m, avg_hr, splits_json, route_polyline`
 - `readiness_checkins` — `id, date, bodyweight_kg, sleep_hours, soreness_1_5, energy_1_5, notes`
 - `feedback_items` — `id, category, message, screen_name, context_json, screenshot_path, status (open|in_progress|done), github_issue_url, created_at`
+- `step_buckets` — `id, date, hour (0-23), steps, distance_m` (hourly step buckets imported from Apple Health; daily/weekly totals are sums over buckets; context only, never feeds training load)
+- `app_settings` — `id, daily_step_goal` (synced singleton settings row; the fixed daily step goal, constant regardless of training days)
 
 ---
 

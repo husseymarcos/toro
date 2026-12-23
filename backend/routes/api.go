@@ -7,12 +7,14 @@ import (
 	"go.laravel.com/web"
 
 	"app/handlers/analytics"
+	"app/handlers/appsettings"
 	"app/handlers/exercises"
 	"app/handlers/feedback"
 	"app/handlers/gymprofiles"
 	"app/handlers/padel"
 	"app/handlers/readinesscheckins"
 	"app/handlers/shoes"
+	"app/handlers/steps"
 	"app/handlers/trainingblocks"
 	"app/handlers/workouts"
 	"app/services/apitokens"
@@ -98,6 +100,17 @@ func API(route *routing.Router, cfg *config.Config) {
 		route.Put("/padel-matches/{id}", padel.Upsert).Where("id", routing.UUID)
 		route.Get("/padel-matches/{id}", padel.Show).Where("id", routing.UUID)
 		route.Delete("/padel-matches/{id}", padel.Destroy).Where("id", routing.UUID)
+
+		route.Get("/step-buckets", steps.List)
+		route.Put("/step-buckets/{id}", steps.Upsert).Where("id", routing.UUID)
+		route.Get("/step-buckets/{id}", steps.Show).Where("id", routing.UUID)
+		route.Delete("/step-buckets/{id}", steps.Destroy).Where("id", routing.UUID)
+		route.Get("/steps/summary", steps.StepSummary)
+
+		route.Get("/app-settings", appsettings.List)
+		route.Put("/app-settings/{id}", appsettings.Upsert).Where("id", routing.UUID)
+		route.Get("/app-settings/{id}", appsettings.Show).Where("id", routing.UUID)
+		route.Delete("/app-settings/{id}", appsettings.Destroy).Where("id", routing.UUID)
 
 		route.Get("/brick-legs", workouts.ListLegs)
 		route.Put("/brick-legs/{id}", workouts.UpsertLeg).Where("id", routing.UUID)

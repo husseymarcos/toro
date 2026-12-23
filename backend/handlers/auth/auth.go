@@ -53,8 +53,5 @@ func Logout(r *web.Request) *web.Response {
 	return web.RedirectRoute("login")
 }
 
-// Dashboard is the protected landing page after sign-in. The signed-in
-// user's email arrives as a shared prop (see bootstrap share).
-func Dashboard(*web.Request) *web.Response {
-	return inertia.Render("Dashboard", nil)
-}
+// The protected landing page after sign-in is
+// handlers/app.Dashboard, which renders the same component.

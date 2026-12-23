@@ -3,7 +3,7 @@ import SwiftData
 
 /// Type-erased sync behaviour for one synced resource collection.
 ///
-/// The engine is generic over thirteen DTO/model pairs; this registry
+/// The engine is generic over fifteen DTO/model pairs; this registry
 /// erases each pair into closures so push, pull, and merge can be
 /// driven per `resourcePath` without the engine knowing concrete
 /// types. Merging is last-write-wins on `clientUpdatedAt` (ADR-0001),
@@ -287,6 +287,20 @@ enum SyncResources {
         makeResource(
             PadelMatchDTO.self, PadelMatch.self,
             make: { PadelMatch(dto: $0) },
+            apply: { $0.apply(dto: $1) },
+            clientUpdatedAt: { $0.clientUpdatedAt },
+            dtoOf: { $0.dto }
+        ),
+        makeResource(
+            StepBucketDTO.self, StepBucket.self,
+            make: { StepBucket(dto: $0) },
+            apply: { $0.apply(dto: $1) },
+            clientUpdatedAt: { $0.clientUpdatedAt },
+            dtoOf: { $0.dto }
+        ),
+        makeResource(
+            AppSettingsDTO.self, AppSettings.self,
+            make: { AppSettings(dto: $0) },
             apply: { $0.apply(dto: $1) },
             clientUpdatedAt: { $0.clientUpdatedAt },
             dtoOf: { $0.dto }

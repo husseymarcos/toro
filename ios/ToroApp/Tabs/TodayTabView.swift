@@ -101,6 +101,8 @@ struct TodayTabView: View {
 
                     ReadinessCheckinCard()
 
+                    StepsCard()
+
                     ToroCard {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("This week")

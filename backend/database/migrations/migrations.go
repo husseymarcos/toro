@@ -22,4 +22,6 @@ var All = []db.Migration{
 	{Name: "2026_12_09_000013_add_triathlon_fields_to_workouts_table", Run: addTriathlonFieldsToWorkoutsTable},
 	{Name: "2026_12_09_000014_create_brick_legs_table", Run: createBrickLegsTable},
 	{Name: "2026_12_09_000015_create_padel_matches_table", Run: createPadelMatchesTable},
+	{Name: "2026_12_09_000016_create_step_buckets_table", Run: createStepBucketsTable},
+	{Name: "2026_12_09_000017_create_app_settings_table", Run: createAppSettingsTable},
 }

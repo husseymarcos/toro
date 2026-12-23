@@ -594,3 +594,128 @@ public struct PadelMatchUpsertRequest: SyncedUpsertRequest {
         self.clientUpdatedAt = clientUpdatedAt
     }
 }
+
+/// One local hour of step counts imported from Apple Health
+/// (issue #80). The storage grain is the hour; daily totals
+/// are sums over a day's buckets. Context only — buckets never
+/// feed the training load model.
+public struct StepBucketDTO: SyncedResource {
+    public typealias UpsertRequest = StepBucketUpsertRequest
+
+    public var id: UUID
+    public var date: CalendarDay
+    public var hour: Int
+    public var steps: Int
+    public var distanceM: Double?
+    public var createdAt: Date
+    public var updatedAt: Date
+    public var deletedAt: Date?
+    public var clientUpdatedAt: Date
+
+    public static let resourcePath = "step-buckets"
+
+    public init(
+        id: UUID, date: CalendarDay, hour: Int, steps: Int,
+        distanceM: Double? = nil,
+        createdAt: Date, updatedAt: Date, deletedAt: Date? = nil,
+        clientUpdatedAt: Date
+    ) {
+        self.id = id
+        self.date = date
+        self.hour = hour
+        self.steps = steps
+        self.distanceM = distanceM
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.deletedAt = deletedAt
+        self.clientUpdatedAt = clientUpdatedAt
+    }
+
+    public func asUpsertRequest() -> StepBucketUpsertRequest {
+        StepBucketUpsertRequest(
+            id: id, date: date, hour: hour, steps: steps,
+            distanceM: distanceM, clientUpdatedAt: clientUpdatedAt
+        )
+    }
+}
+
+public struct StepBucketUpsertRequest: SyncedUpsertRequest {
+    public var id: UUID
+    public var date: CalendarDay
+    public var hour: Int
+    public var steps: Int
+    public var distanceM: Double?
+    public var clientUpdatedAt: Date
+
+    public static let resourcePath = "step-buckets"
+
+    public init(
+        id: UUID, date: CalendarDay, hour: Int, steps: Int,
+        distanceM: Double? = nil, clientUpdatedAt: Date
+    ) {
+        self.id = id
+        self.date = date
+        self.hour = hour
+        self.steps = steps
+        self.distanceM = distanceM
+        self.clientUpdatedAt = clientUpdatedAt
+    }
+}
+
+/// The synced singleton settings row (issue #80). Toro is
+/// single-user, so every client addresses the one row by
+/// `singletonID`; it carries the fixed daily step goal.
+public struct AppSettingsDTO: SyncedResource {
+    public typealias UpsertRequest = AppSettingsUpsertRequest
+
+    /// Well-known primary key of the single settings row.
+    /// Must match `models.AppSettingsSingletonID` in the
+    /// backend.
+    public static let singletonID = UUID(uuid: (
+        0x5a, 0x17, 0xe7, 0x71, 0x00, 0x80, 0x40, 0x00,
+        0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80
+    ))
+
+    public var id: UUID
+    public var dailyStepGoal: Int?
+    public var createdAt: Date
+    public var updatedAt: Date
+    public var deletedAt: Date?
+    public var clientUpdatedAt: Date
+
+    public static let resourcePath = "app-settings"
+
+    public init(
+        id: UUID, dailyStepGoal: Int? = nil,
+        createdAt: Date, updatedAt: Date, deletedAt: Date? = nil,
+        clientUpdatedAt: Date
+    ) {
+        self.id = id
+        self.dailyStepGoal = dailyStepGoal
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.deletedAt = deletedAt
+        self.clientUpdatedAt = clientUpdatedAt
+    }
+
+    public func asUpsertRequest() -> AppSettingsUpsertRequest {
+        AppSettingsUpsertRequest(
+            id: id, dailyStepGoal: dailyStepGoal,
+            clientUpdatedAt: clientUpdatedAt
+        )
+    }
+}
+
+public struct AppSettingsUpsertRequest: SyncedUpsertRequest {
+    public var id: UUID
+    public var dailyStepGoal: Int?
+    public var clientUpdatedAt: Date
+
+    public static let resourcePath = "app-settings"
+
+    public init(id: UUID, dailyStepGoal: Int? = nil, clientUpdatedAt: Date) {
+        self.id = id
+        self.dailyStepGoal = dailyStepGoal
+        self.clientUpdatedAt = clientUpdatedAt
+    }
+}

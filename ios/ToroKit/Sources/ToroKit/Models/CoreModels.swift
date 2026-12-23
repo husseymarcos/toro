@@ -566,3 +566,133 @@ extension PadelMatch {
         dto.asUpsertRequest()
     }
 }
+
+/// One local hour of step counts from Apple Health (issue
+/// #80), synced per ADR-0001. The id is derived
+/// deterministically from date+hour by the importer
+/// (`StepBuckets.bucketID`), so re-imports upsert the same row.
+@Model
+public final class StepBucket {
+    @Attribute(.unique) public var id: UUID
+    public var date: Date
+    public var hour: Int
+    public var steps: Int
+    public var distanceM: Double?
+    public var createdAt: Date
+    public var updatedAt: Date
+    public var deletedAt: Date?
+    public var clientUpdatedAt: Date
+
+    public init(
+        id: UUID, date: Date, hour: Int, steps: Int,
+        distanceM: Double? = nil,
+        createdAt: Date? = nil, updatedAt: Date? = nil, deletedAt: Date? = nil,
+        clientUpdatedAt: Date
+    ) {
+        self.id = id
+        self.date = date
+        self.hour = hour
+        self.steps = steps
+        self.distanceM = distanceM
+        self.createdAt = createdAt ?? clientUpdatedAt
+        self.updatedAt = updatedAt ?? clientUpdatedAt
+        self.deletedAt = deletedAt
+        self.clientUpdatedAt = clientUpdatedAt
+    }
+
+    public var day: CalendarDay {
+        get { CalendarDay(date: date) }
+        set { date = newValue.date }
+    }
+}
+
+extension StepBucket {
+    public convenience init(dto: StepBucketDTO) {
+        self.init(
+            id: dto.id, date: dto.date.date, hour: dto.hour,
+            steps: dto.steps, distanceM: dto.distanceM,
+            createdAt: dto.createdAt, updatedAt: dto.updatedAt,
+            deletedAt: dto.deletedAt, clientUpdatedAt: dto.clientUpdatedAt
+        )
+    }
+
+    public func apply(dto: StepBucketDTO) {
+        date = dto.date.date
+        hour = dto.hour
+        steps = dto.steps
+        distanceM = dto.distanceM
+        createdAt = dto.createdAt
+        updatedAt = dto.updatedAt
+        deletedAt = dto.deletedAt
+        clientUpdatedAt = dto.clientUpdatedAt
+    }
+
+    public var dto: StepBucketDTO {
+        StepBucketDTO(
+            id: id, date: day, hour: hour, steps: steps,
+            distanceM: distanceM,
+            createdAt: createdAt, updatedAt: updatedAt, deletedAt: deletedAt,
+            clientUpdatedAt: clientUpdatedAt
+        )
+    }
+
+    public func upsertRequest() -> StepBucketUpsertRequest {
+        dto.asUpsertRequest()
+    }
+}
+
+/// The synced singleton settings row (issue #80): the fixed
+/// daily step goal, one row addressed by
+/// `AppSettingsDTO.singletonID`.
+@Model
+public final class AppSettings {
+    @Attribute(.unique) public var id: UUID
+    public var dailyStepGoal: Int?
+    public var createdAt: Date
+    public var updatedAt: Date
+    public var deletedAt: Date?
+    public var clientUpdatedAt: Date
+
+    public init(
+        id: UUID, dailyStepGoal: Int? = nil,
+        createdAt: Date? = nil, updatedAt: Date? = nil, deletedAt: Date? = nil,
+        clientUpdatedAt: Date
+    ) {
+        self.id = id
+        self.dailyStepGoal = dailyStepGoal
+        self.createdAt = createdAt ?? clientUpdatedAt
+        self.updatedAt = updatedAt ?? clientUpdatedAt
+        self.deletedAt = deletedAt
+        self.clientUpdatedAt = clientUpdatedAt
+    }
+}
+
+extension AppSettings {
+    public convenience init(dto: AppSettingsDTO) {
+        self.init(
+            id: dto.id, dailyStepGoal: dto.dailyStepGoal,
+            createdAt: dto.createdAt, updatedAt: dto.updatedAt,
+            deletedAt: dto.deletedAt, clientUpdatedAt: dto.clientUpdatedAt
+        )
+    }
+
+    public func apply(dto: AppSettingsDTO) {
+        dailyStepGoal = dto.dailyStepGoal
+        createdAt = dto.createdAt
+        updatedAt = dto.updatedAt
+        deletedAt = dto.deletedAt
+        clientUpdatedAt = dto.clientUpdatedAt
+    }
+
+    public var dto: AppSettingsDTO {
+        AppSettingsDTO(
+            id: id, dailyStepGoal: dailyStepGoal,
+            createdAt: createdAt, updatedAt: updatedAt, deletedAt: deletedAt,
+            clientUpdatedAt: clientUpdatedAt
+        )
+    }
+
+    public func upsertRequest() -> AppSettingsUpsertRequest {
+        dto.asUpsertRequest()
+    }
+}
