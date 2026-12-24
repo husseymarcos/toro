@@ -59,6 +59,7 @@ Toro serves a remote MCP server at `/mcp` (Streamable HTTP, same binary) behind 
 ```sh
 cd backend
 go run . user:create               # once, on a fresh install — prompts for name, email, password
+# or unattended: printf '%s\n' "$PASSWORD" | go run . user:create --password-stdin "Your Name" you@example.com
 go run . token:create claude-mcp   # prints the toro_… token once — store it now
 claude mcp add --transport http toro http://127.0.0.1:8000/mcp \
   --header "Authorization: Bearer toro_…"

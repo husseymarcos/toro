@@ -1,6 +1,7 @@
 package feature_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 
@@ -164,6 +165,53 @@ func TestUserCreateCommandAcceptsArguments(t *testing.T) {
 	).AssertSuccessful()
 
 	client.AssertDatabaseHas("users", db.Values{"email": "toro@example.com"})
+}
+
+func TestUserCreateReadsPasswordFromStdin(t *testing.T) {
+	client := tests.New(t)
+	pipeStdin(t, "correct-horse\n")
+
+	// No scripted answers: the test fails if the command prompts.
+	client.Command("user:create --password-stdin Marcos toro@example.com").AssertSuccessful()
+
+	user, err := model.Query[models.User]().
+		Where("email", "=", "toro@example.com").First(client.Context())
+	if err != nil {
+		t.Fatalf("load user: %v", err)
+	}
+	if !hash.Check("correct-horse", user.Password) {
+		t.Error("stored password hash does not verify against the piped password")
+	}
+}
+
+func TestUserCreateRejectsEmptyStdinPassword(t *testing.T) {
+	client := tests.New(t)
+	pipeStdin(t, "")
+
+	client.Command("user:create --password-stdin Marcos toro@example.com").
+		AssertFailed().AssertErrorOutputContains("at least 8 characters")
+	client.AssertDatabaseEmpty("users")
+}
+
+// pipeStdin makes os.Stdin a pipe holding input for the rest of the test.
+func pipeStdin(t *testing.T, input string) {
+	t.Helper()
+
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("open pipe: %v", err)
+	}
+	if _, err := write.WriteString(input); err != nil {
+		t.Fatalf("write pipe: %v", err)
+	}
+	write.Close()
+
+	stdin := os.Stdin
+	os.Stdin = read
+	t.Cleanup(func() {
+		os.Stdin = stdin
+		read.Close()
+	})
 }
 
 func TestUserCreateRejectsEmailTheLoginRuleRejects(t *testing.T) {
