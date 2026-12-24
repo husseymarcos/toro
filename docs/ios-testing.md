@@ -16,7 +16,7 @@ Defined in `.github/workflows/ios.yml`:
 | `pull_request` | `unit` (ToroKit) + `build` (compile-only, no simulator boot) |
 | `push` to `main` | `unit` only (~1 minute) |
 | `merge_group` | `unit` only (fast merge-queue gate) |
-| `schedule` (nightly) | `unit` + `ui` shards (tabs / runs / logger); skipped when the same tree already had a full run, on any commit |
+| `schedule` (nightly) | `unit` + `ui` shards (tabs / runs / logger); skipped when the commit already had a full run |
 | `workflow_dispatch` | `unit` + `ui` shards — run manually to prove a UI fix before the nightly |
 
 Rules that keep it fast:
@@ -24,6 +24,8 @@ Rules that keep it fast:
 - Never add simulator steps to `pull_request` or `push`
   triggers, and never widen the `ui` job condition beyond
   `schedule` / `workflow_dispatch`.
+- The nightly gate compares git trees, so merging a branch that
+  already had a full run does not repeat it.
 - Branch pushes do not trigger runs; `pull_request` covers them.
 - Job time budgets are enforced in `ios.yml` (`unit` 120s,
   `build` 300s). Raise one only with timings in the PR.
