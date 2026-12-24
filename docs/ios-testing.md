@@ -27,6 +27,9 @@ Rules that keep it fast:
 - Branch pushes do not trigger runs; `pull_request` covers them.
 - Job time budgets are enforced in `ios.yml` (`unit` 120s,
   `build` 300s). Raise one only with timings in the PR.
+- The PR `build` compiles arm64 only. The generic simulator
+  destination otherwise builds x86_64 too, doubling the compile
+  CPU for Intel simulators nobody here runs.
 - Workflows themselves are linted by `actionlint`
   (`.github/workflows/workflow-lint.yml`).
 
@@ -41,7 +44,7 @@ xcodegen generate --spec ios/project.yml
 xcodebuild build-for-testing \
   -project ios/Toro.xcodeproj -scheme Toro \
   -derivedDataPath DerivedData \
-  -destination 'generic/platform=iOS Simulator' \
+  -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
   COMPILATION_CACHE_ENABLE_CACHING=YES \
   COMPILATION_CACHE_CAS_PATH="$HOME/Library/Caches/toro-xcode-cas" \
   CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
