@@ -44,7 +44,7 @@ xcodegen generate --spec ios/project.yml
 xcodebuild build-for-testing \
   -project ios/Toro.xcodeproj -scheme Toro \
   -derivedDataPath DerivedData \
-  -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
+  -destination 'generic/platform=iOS Simulator' \
   COMPILATION_CACHE_ENABLE_CACHING=YES \
   COMPILATION_CACHE_CAS_PATH="$HOME/Library/Caches/toro-xcode-cas" \
   CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
