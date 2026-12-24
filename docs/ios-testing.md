@@ -27,11 +27,11 @@ Rules that keep it fast:
 - Branch pushes do not trigger runs; `pull_request` covers them.
 - Job time budgets are enforced in `ios.yml` (`unit` 120s,
   `build` 300s). Raise one only with timings in the PR.
+- Workflows themselves are linted by `actionlint`
+  (`.github/workflows/workflow-lint.yml`).
 - The PR `build` compiles arm64 only. The generic simulator
   destination otherwise builds x86_64 too, doubling the compile
   CPU for Intel simulators nobody here runs.
-- Workflows themselves are linted by `actionlint`
-  (`.github/workflows/workflow-lint.yml`).
 
 ## Commands
 
