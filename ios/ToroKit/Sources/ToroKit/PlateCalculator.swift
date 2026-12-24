@@ -37,7 +37,7 @@ public enum PlateCalculator {
     /// Most plates returned per side. Only reachable with absurd
     /// inputs (gram-scale plates at tonne-scale targets); past it,
     /// the heaviest plates kept still form a valid load.
-    private static let maxPlatesPerSide = 1_000_000
+    static let maxPlatesPerSide = 1_000_000
 
     /// Plates to load on one side of the bar for `target` kg.
     ///
@@ -49,6 +49,14 @@ public enum PlateCalculator {
     ///   the supported range (10,000 kg). Never exceeds `target`.
     public static func plates(
         target: Double, bar: Double, inventory: [Double]
+    ) -> (perSide: [Double], achieved: Double) {
+        plates(target: target, bar: bar, inventory: inventory, plateCap: maxPlatesPerSide)
+    }
+
+    /// `plates(target:bar:inventory:)` with an explicit per-side cap, so
+    /// tests can reach the cap without million-plate loads.
+    static func plates(
+        target: Double, bar: Double, inventory: [Double], plateCap: Int
     ) -> (perSide: [Double], achieved: Double) {
         // Clamp before the budget math: a negative bar would
         // otherwise inflate the search space without bound.
@@ -71,20 +79,34 @@ public enum PlateCalculator {
             inventory.compactMap(saneGrams).filter { $0 > 0 }
         )).sorted(by: >)
 
-        let loadedGrams = loadGrams(budget: budgetGrams, denominations: denominations)
+        // Every reachable load is a multiple of the plates' common divisor,
+        // so search in that unit: 1.25 kg steps for the default inventory
+        // instead of 1 g steps, a table 1,250 times smaller.
+        let unit = max(1, denominations.reduce(0, greatestCommonDivisor))
+        let loadedGrams = loadUnits(
+            budget: budgetGrams / unit,
+            denominations: denominations.map { $0 / unit },
+            plateCap: plateCap
+        ).map { $0 * unit }
         let perSide = loadedGrams.map { Double($0) / 1000 }
         let achieved = Double(barGrams + 2 * loadedGrams.reduce(0, +)) / 1000
         return (perSide, achieved)
     }
 
-    /// Grams for one side: the heaviest-first composition summing
+    private static func greatestCommonDivisor(_ a: Int, _ b: Int) -> Int {
+        b == 0 ? a : greatestCommonDivisor(b, a % b)
+    }
+
+    /// Plates for one side, in search units: the heaviest-first composition summing
     /// to the largest reachable total at or below `budget`, using
     /// the fewest plates among optimal loads. The DP tracks the
-    /// minimum plate count per gram total over the budget (the
+    /// minimum plate count per unit total over the budget (the
     /// supported-range check in `plates` keeps it ≤5M cells);
     /// reconstruction follows minimum-count steps, heaviest plate
-    /// first, capped at `maxPlatesPerSide` entries.
-    private static func loadGrams(budget: Int, denominations: [Int]) -> [Int] {
+    /// first, capped at `plateCap` entries.
+    private static func loadUnits(
+        budget: Int, denominations: [Int], plateCap: Int
+    ) -> [Int] {
         guard budget > 0, !denominations.isEmpty else { return [] }
 
         var minCount = [Int32](repeating: .max, count: budget + 1)
@@ -104,13 +126,13 @@ public enum PlateCalculator {
         // the result cap (total 0 always qualifies).
         var total = budget
         while total > 0
-            && (minCount[total] == .max || minCount[total] > Int32(maxPlatesPerSide)) {
+            && (minCount[total] == .max || minCount[total] > Int32(plateCap)) {
             total -= 1
         }
 
         var loaded: [Int] = []
         var remaining = total
-        while remaining > 0 && loaded.count < maxPlatesPerSide {
+        while remaining > 0 && loaded.count < plateCap {
             // Invariant: some plate steps to a minimum-count predecessor.
             let plate = denominations.first {
                 $0 <= remaining && minCount[remaining - $0] == minCount[remaining] - 1

@@ -1,5 +1,5 @@
 import XCTest
-import ToroKit
+@testable import ToroKit
 
 /// `#35` plate calculator: exact match, rounding down when exact is
 /// impossible, and targets at or below the bare bar.
@@ -76,23 +76,36 @@ final class PlateCalculatorTests: XCTestCase {
     }
 
     func testMinimumPlateLoadFitsResultCap() {
-        // Budget 3,999,998 g/side: the fewest-plates exact load is
-        // 999,998×4 g + 2×3 g = 1,000,000 plates (the cap), which a
+        // Budget 3,998 g/side: the fewest-plates exact load is
+        // 998×4 g + 2×3 g = 1,000 plates (the cap), which a
         // heaviest-first walk (…+1 g+1 g) overshoots by one plate.
         let result = PlateCalculator.plates(
-            target: 8019.996, bar: 20, inventory: [0.004, 0.003, 0.001])
-        XCTAssertEqual(result.perSide.count, 1_000_000)
-        XCTAssertEqual(result.achieved, 8019.996)
+            target: 27.996, bar: 20, inventory: [0.004, 0.003, 0.001], plateCap: 1000)
+        XCTAssertEqual(result.perSide.count, 1000)
+        XCTAssertEqual(result.achieved, 27.996)
     }
 
     func testCappedLoadPicksHeaviestWithinPlateCap() {
-        // Budget 4,000,002 g/side needs 1,000,001 plates at best;
-        // the heaviest load within the 1M cap is 1M × 4 g → 8,020 kg.
+        // Budget 4,002 g/side needs 1,001 plates at best; the
+        // heaviest load within the cap is 1,000 × 4 g → 28 kg.
         let result = PlateCalculator.plates(
-            target: 8020.004, bar: 20, inventory: [0.004, 0.003, 0.001])
-        XCTAssertEqual(result.perSide.count, 1_000_000)
+            target: 28.004, bar: 20, inventory: [0.004, 0.003, 0.001], plateCap: 1000)
+        XCTAssertEqual(result.perSide.count, 1000)
         XCTAssertEqual(Set(result.perSide), [0.004])
-        XCTAssertEqual(result.achieved, 8020)
+        XCTAssertEqual(result.achieved, 28)
+    }
+
+    func testDefaultPlateCap() {
+        XCTAssertEqual(PlateCalculator.maxPlatesPerSide, 1_000_000)
+    }
+
+    func testBudgetBetweenPlateStepsRoundsDown() {
+        // 13 kg/side is not a multiple of the plates' 5 kg common
+        // step; the heaviest load below it is one 10 kg plate.
+        let result = PlateCalculator.plates(
+            target: 46, bar: 20, inventory: [10, 15])
+        XCTAssertEqual(result.perSide, [10])
+        XCTAssertEqual(result.achieved, 40)
     }
 
     func testNearGramTargetNeverExceedsTarget() {
