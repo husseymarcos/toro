@@ -462,24 +462,29 @@ public enum WorkoutLogging {
     /// Set order for display (#34) within one superset group: its
     /// members, in workout order, alternate set by set (first set
     /// of each member, then second, …). Each entry identifies one
-    /// set by its workout exercise and `setIndex`.
+    /// set by its workout exercise and set id: synced data may
+    /// repeat a `setIndex` within a slot, so the index alone
+    /// cannot resolve a row.
     public static func alternatingOrder(
         forGroup group: String, in workout: WorkoutDTO
-    ) -> [(workoutExerciseId: UUID, setIndex: Int)] {
+    ) -> [(workoutExerciseId: UUID, setId: UUID, setIndex: Int)] {
         let members = supersetMembers(of: group, in: workout.workoutExercises)
         func liveSets(of exercise: WorkoutExerciseDTO) -> [WorkoutSetDTO] {
             exercise.workoutSets
                 .filter { $0.deletedAt == nil }
-                .sorted { $0.setIndex < $1.setIndex }
+                .sorted {
+                    ($0.setIndex, $0.id.uuidString)
+                        < ($1.setIndex, $1.id.uuidString)
+                }
         }
         let setsByMember = members.map(liveSets(of:))
         let rounds = setsByMember.map(\.count).max() ?? 0
-        var order: [(workoutExerciseId: UUID, setIndex: Int)] = []
+        var order: [(workoutExerciseId: UUID, setId: UUID, setIndex: Int)] = []
         for round in 0..<rounds {
             for (memberIndex, member) in members.enumerated()
             where round < setsByMember[memberIndex].count {
-                order.append(
-                    (member.id, setsByMember[memberIndex][round].setIndex))
+                let set = setsByMember[memberIndex][round]
+                order.append((member.id, set.id, set.setIndex))
             }
         }
         return order
