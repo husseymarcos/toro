@@ -8,7 +8,7 @@
 #
 # Every worktree shares one lock and one simulator ("Toro Tests"), so parallel
 # agents queue instead of overloading the Mac or killing each other's app.
-# The lock is held by the process, so a killed run always releases it.
+# The lock frees itself when the run and everything it started have ended.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -27,12 +27,13 @@ case "$COMMAND" in
   *) usage ;;
 esac
 
-if [ -z "${TORO_IOS_LOCKED:-}" ]; then
-  mkdir -p "$CACHES"
-  if ! /usr/bin/lockf -k -s -t 0 "$LOCK" true; then
-    echo "Queued behind: $(cat "$LOCK.owner" 2>/dev/null || echo 'another run')" >&2
-  fi
-  exec env TORO_IOS_LOCKED=1 /usr/bin/lockf -k "$LOCK" "$0" "$@"
+# xcodebuild inherits descriptor 9, so the lock outlives a killed script until
+# the build it started has really ended.
+mkdir -p "$CACHES"
+exec 9>> "$LOCK"
+if ! /usr/bin/lockf -s -t 0 9; then
+  echo "Queued behind: $(cat "$LOCK.owner" 2>/dev/null || echo 'another run')" >&2
+  /usr/bin/lockf 9
 fi
 echo "$COMMAND in $ROOT (pid $$)" > "$LOCK.owner"
 
