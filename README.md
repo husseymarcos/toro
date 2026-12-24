@@ -47,7 +47,7 @@ Run the tests (in-memory SQLite, no database setup needed):
 
 ```sh
 cd backend
-go test ./...
+scripts/check.sh         # go vet + go test, sharing compiled packages between worktrees
 ```
 
 For Postgres (production), set `DB_CONNECTION=pgsql` with `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD` in `backend/.env` or the process environment — or set `DATABASE_URL=postgres://…` directly, which takes precedence. Build the single production binary with `go build -o app .` and run `./app` (plus `./app migrate --force` before serving new code).
