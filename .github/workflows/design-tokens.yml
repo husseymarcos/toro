@@ -1,7 +1,9 @@
 name: Design tokens
 
+# Branch pushes do not trigger a run: pull_request alone covers them.
 on:
   push:
+    branches: [main]
     paths:
       - "design/**"
       - "DESIGN.md"
@@ -16,6 +18,11 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: design-tokens-${{ github.workflow }}-${{ github.ref }}
+  # Never cancel main runs: they are the gate.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   tokens:
