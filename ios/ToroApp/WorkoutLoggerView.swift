@@ -357,8 +357,7 @@ struct WorkoutLoggerView: View {
                           $0.id == stitch.workoutExerciseId
                       }),
                       let set = (member.workoutSets ?? []).first(where: {
-                          $0.setIndex == stitch.setIndex
-                              && $0.deletedAt == nil
+                          $0.id == stitch.setId && $0.deletedAt == nil
                       })
                 else { return nil }
                 return (member, set)

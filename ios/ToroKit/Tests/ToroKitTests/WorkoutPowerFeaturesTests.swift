@@ -189,10 +189,41 @@ final class WorkoutPowerFeaturesTests: XCTestCase {
             createdAt: t0, updatedAt: t0, clientUpdatedAt: t0)
         XCTAssertEqual(
             WorkoutLogging.alternatingOrder(forGroup: "A", in: workout).map {
-                "\($0.workoutExerciseId.uuidString):\($0.setIndex)"
+                $0.setId
             },
-            ["\(uuid(1)):0", "\(uuid(2)):0", "\(uuid(1)):1",
-             "\(uuid(2)):1", "\(uuid(2)):2"])
+            [uuid(1010), uuid(1020), uuid(1011), uuid(1021), uuid(1022)])
+    }
+
+    func testAlternatingOrderKeepsDuplicateSetIndexSetsDistinct() {
+        // Synced data may repeat a setIndex within one slot; each
+        // set still interleaves under its own id (#34 follow-up).
+        let workoutId = uuid(1)
+        func set(_ n: Int, exercise slot: Int, index: Int) -> WorkoutSetDTO {
+            WorkoutSetDTO(
+                id: uuid(n), workoutExerciseId: uuid(slot),
+                setIndex: index, setType: .working,
+                createdAt: t0, updatedAt: t0, clientUpdatedAt: t0)
+        }
+        let first = WorkoutExerciseDTO(
+            id: uuid(1), workoutId: workoutId, exerciseId: uuid(901),
+            orderIndex: 0, supersetGroup: "A",
+            workoutSets: [set(2001, exercise: 1, index: 0),
+                          set(2002, exercise: 1, index: 0)],
+            createdAt: t0, updatedAt: t0, clientUpdatedAt: t0)
+        let second = WorkoutExerciseDTO(
+            id: uuid(2), workoutId: workoutId, exerciseId: uuid(902),
+            orderIndex: 1, supersetGroup: "A",
+            workoutSets: [set(2003, exercise: 2, index: 0)],
+            createdAt: t0, updatedAt: t0, clientUpdatedAt: t0)
+        let workout = WorkoutDTO(
+            id: workoutId, discipline: .lift, title: "Lift",
+            status: .planned, workoutExercises: [first, second],
+            createdAt: t0, updatedAt: t0, clientUpdatedAt: t0)
+        XCTAssertEqual(
+            WorkoutLogging.alternatingOrder(forGroup: "A", in: workout).map {
+                $0.setId
+            },
+            [uuid(2001), uuid(2003), uuid(2002)])
     }
 
     // MARK: - Logger flow: supersets and notes sync
