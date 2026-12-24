@@ -2,9 +2,8 @@
 
 Fast feedback on every change, simulator evidence nightly. The
 split exists because a cold simulator boot on GitHub's macOS
-runners costs 5–7 minutes before the first test runs — a UI
-shard takes 4–12 minutes even when its tests pass in 1–3
-minutes. Nothing simulator-bound may gate a pull request or
+runners costs 5–7 minutes before the first test runs. All UI
+tests share one job so that setup is paid once per run. Nothing simulator-bound may gate a pull request or
 `main`.
 
 ## Which gate runs where
@@ -16,8 +15,8 @@ Defined in `.github/workflows/ios.yml`:
 | `pull_request` | `unit` (ToroKit) + `build` (compile-only, no simulator boot) |
 | `push` to `main` | `unit` only (~1 minute) |
 | `merge_group` | `unit` only (fast merge-queue gate) |
-| `schedule` (nightly) | `unit` + `ui` shards (tabs / runs / logger); skipped when the commit already had a full run |
-| `workflow_dispatch` | `unit` + `ui` shards — run manually to prove a UI fix before the nightly |
+| `schedule` (nightly) | `unit` + `ui` (one job); skipped when the commit already had a full run |
+| `workflow_dispatch` | `unit` + `ui` — run manually to prove a UI fix before the nightly |
 
 Rules that keep it fast:
 
@@ -26,7 +25,7 @@ Rules that keep it fast:
   `schedule` / `workflow_dispatch`.
 - Branch pushes do not trigger runs; `pull_request` covers them.
 - Job time budgets are enforced in `ios.yml` (`unit` 120s,
-  `build` 300s). Raise one only with timings in the PR.
+  `build` 300s, `ui` 1800s). Raise one only with timings in the PR.
 - Workflows themselves are linted by `actionlint`
   (`.github/workflows/workflow-lint.yml`).
 
@@ -58,7 +57,7 @@ xcodebuild test \
 
 ## Xcode compilation cache
 
-The PR build and simulator shards persist Xcode’s content-addressable
+The PR build and simulator job persist Xcode’s content-addressable
 store (CAS). Each runner starts with fresh DerivedData. The cache key
 includes the runner OS, architecture, Xcode build and source hash.
 After a source change, Actions restores the latest compatible archive
@@ -147,8 +146,7 @@ lost its screenshot toggle on `main` (run 49315442644).
 - `ToroAppTests` (run session/recorder logic) compile in the
   PR `build-for-testing` step, but no CI job runs them. Move
   the logic to ToroKit or run them in the nightly workflow.
-- `testReadinessCheckinSaveAndEdit` is in no CI shard (the
-  tabs shard runs `testCapturesEachTab` and the feedback
-  test). Form-logic coverage belongs in ToroKit unit tests;
-  wire the UI test into a shard once it types via
+- `testReadinessCheckinSaveAndEdit` is not in the
+  `ui` job's `UI_TESTS` list. Form-logic coverage belongs in ToroKit unit tests;
+  add the UI test to the list once it types via
   `typesIntoField` like the logger test does.
