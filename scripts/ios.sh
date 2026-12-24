@@ -77,10 +77,18 @@ if [ "${1:-}" = "--no-build" ]; then
   shift
 else
   xcodegen generate --quiet --spec "$ROOT/ios/project.yml"
-  run_xcodebuild build-for-testing -quiet \
+  mkdir -p "$DERIVED"
+  # -quiet prints a stray "error:" on cached builds, so keep the log in a file.
+  if ! run_xcodebuild build-for-testing \
     COMPILATION_CACHE_ENABLE_CACHING=YES \
     COMPILATION_CACHE_CAS_PATH="$CACHES/toro-xcode-cas" \
-    CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+    CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO > "$DERIVED/build.log" 2>&1
+  then
+    grep -E 'error:|BUILD FAILED' "$DERIVED/build.log" >&2 || tail -20 "$DERIVED/build.log" >&2
+    echo "Build failed. Full log: $DERIVED/build.log" >&2
+    exit 65
+  fi
+  echo "Build succeeded."
 fi
 [ "$COMMAND" = ui ] || exit 0
 
