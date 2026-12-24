@@ -3,8 +3,7 @@ name: iOS
 # Speed layout (see docs/ios-testing.md):
 # - pull_request: unit tests + a compile-only build. No simulator
 #   boot, no UI test execution.
-# - push to main: unit tests only (~1 minute, green-or-red fast),
-#   skipped when a pull request already passed on the same tree.
+# - push to main: unit tests only (~1 minute, green-or-red fast).
 #   Simulator UI shards never gate main: a cold simulator boot
 #   plus xcodebuild overhead costs 4-12 minutes per shard even
 #   when every test passes quickly.
