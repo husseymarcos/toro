@@ -56,6 +56,12 @@ xcodebuild test \
   CODE_SIGNING_ALLOWED=NO
 ```
 
+## Reclaiming disk
+
+Deleting a worktree leaves its Xcode DerivedData behind.
+`scripts/prune-derived-data.sh` lists the folders whose checkout is
+gone; add `--delete` to remove them.
+
 ## Xcode compilation cache
 
 The PR build and simulator shards persist Xcode’s content-addressable
