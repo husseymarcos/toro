@@ -2,7 +2,7 @@ import SwiftData
 import SwiftUI
 import ToroKit
 
-/// Today-tab steps card (#80): today's total against the fixed
+/// Steps card (#80), in Today's week sheet: today's total against the fixed
 /// daily goal, an hour-by-hour breakdown, and the last seven
 /// days. Data is the local `StepBucket` rows; when Apple
 /// Health import is on, appearing here re-imports the trailing
@@ -149,11 +149,28 @@ struct StepsCard: View {
         return "\(total) steps"
     }
 
-    /// Re-imports the trailing eight days from HealthKit when
-    /// the import toggle is on; only changed hours persist
-    /// locally and enqueue for sync.
     private func importSteps() async {
         guard healthImportEnabled else { return }
+        do {
+            try await StepsImport.run(
+                in: modelContext, syncEngine: syncEngine, store: healthKitStore)
+            importFailed = false
+        } catch {
+            importFailed = true
+        }
+    }
+}
+
+/// Re-imports the trailing eight days of steps from HealthKit; only
+/// changed hours persist locally and enqueue for sync. Callers check
+/// the Apple Health import toggle first. Today runs it on appear and
+/// the steps card repeats it when opened.
+enum StepsImport {
+    @MainActor
+    static func run(
+        in modelContext: ModelContext, syncEngine: SyncEngine,
+        store: HealthKitHealthStore
+    ) async throws {
         let timeZone = TimeZone.current
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
@@ -161,19 +178,14 @@ struct StepsCard: View {
             byAdding: .day, value: -7,
             to: calendar.startOfDay(for: Date()))
         else { return }
-
-        do {
-            let imported = try await StepBuckets.importBuckets(
-                from: start, to: Date(),
-                store: healthKitStore, enabled: true, timeZone: timeZone)
-            guard !imported.isEmpty else { return }
-            let changed = try StepBuckets.persist(imported, in: modelContext)
-            guard !changed.isEmpty else { return }
-            try syncEngine.enqueueAll(try changed.map { try OutboxWrite.upsert($0) })
-            await syncEngine.syncNow()
-        } catch {
-            importFailed = true
-        }
+        let imported = try await StepBuckets.importBuckets(
+            from: start, to: Date(),
+            store: store, enabled: true, timeZone: timeZone)
+        guard !imported.isEmpty else { return }
+        let changed = try StepBuckets.persist(imported, in: modelContext)
+        guard !changed.isEmpty else { return }
+        try syncEngine.enqueueAll(try changed.map { try OutboxWrite.upsert($0) })
+        await syncEngine.syncNow()
     }
 }
 

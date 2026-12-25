@@ -49,6 +49,9 @@ struct ContentView: View {
     @Environment(SyncEngine.self) private var syncEngine
     @Environment(\.scenePhase) private var scenePhase
     @State private var selection: AppTab = .today
+    /// Today's root carries the feedback button in its header, so the
+    /// floating one would only cover the trail there.
+    @State private var todayAtRoot = true
     // Feedback quick capture (#53): persistent button below, plus an
     // optional shake (Settings toggle) — both open the same sheet.
     @AppStorage("feedback.shakeEnabled") private var shakeToFeedback = true
@@ -61,7 +64,7 @@ struct ContentView: View {
     var body: some View {
         TabView(selection: $selection) {
             Tab(AppTab.today.title, systemImage: AppTab.today.systemImage, value: .today) {
-                TodayTabView()
+                TodayTabView(isAtRoot: $todayAtRoot)
             }
             Tab(AppTab.plan.title, systemImage: AppTab.plan.systemImage, value: .plan) {
                 PlanTabView()
@@ -76,8 +79,14 @@ struct ContentView: View {
         .tint(Color.accent)
         .toolbarBackground(Color.surface, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
-        .overlay(alignment: .bottomTrailing) {
-            feedbackButton
+        .overlay {
+            if selection != .today || !todayAtRoot {
+                feedbackButton
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    // Stay put behind the keyboard instead of riding
+                    // up over the field being typed in.
+                    .ignoresSafeArea(.keyboard)
+            }
         }
         .background {
             if shakeToFeedback {
@@ -112,7 +121,7 @@ struct ContentView: View {
     }
 
     /// Persistent quick-capture affordance (#53), floating above the
-    /// tab bar so it is reachable mid-workout on every tab.
+    /// tab bar on every screen except Today's root.
     private var feedbackButton: some View {
         Button {
             presentFeedback()

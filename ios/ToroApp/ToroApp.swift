@@ -5,7 +5,7 @@ import ToroKit
 
 @main
 struct ToroApp: App {
-    @StateObject private var settingsStore = ServerSettingsStore()
+    @StateObject private var settingsStore: ServerSettingsStore
     @State private var syncEngine: SyncEngine
     // Apple Health store (#63): views reach it through the
     // environment, like the sync engine.
@@ -31,7 +31,10 @@ struct ToroApp: App {
         // The engine reads its client from the saved server
         // settings on every sync, so editing the server URL or
         // token in Settings takes effect without recreating it.
-        let store = _settingsStore.wrappedValue
+        // One instance for both: reading the @StateObject here would
+        // hand the engine a separate copy that never sees the edits.
+        let store = ServerSettingsStore()
+        _settingsStore = StateObject(wrappedValue: store)
         let engine = SyncEngine(
             container: container,
             apiProvider: { (try? store.makeClient()) ?? nil }
@@ -71,7 +74,7 @@ struct ToroApp: App {
         )).first
         guard existing == nil else { return }
 
-        var builder = RunBuilder.newRun(scheduledDate: CalendarDay(date: Date()))
+        var builder = RunBuilder.newRun(scheduledDate: ReadinessCheckinStore.today())
         builder.title = "Interval Builder"
         builder.blocks[0] = .single(RunStepDraft(
             stepType: .warmup, targetType: .time, targetValue: 600,

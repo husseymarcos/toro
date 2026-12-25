@@ -2,8 +2,7 @@ import SwiftData
 import SwiftUI
 import ToroKit
 
-/// Progress tab: training volume, mileage and load trends. Shell only for
-/// now — analytics land with the logger and sync tickets. Finished
+/// Progress tab: all-time totals across every discipline. Finished
 /// runs (#46) list under "Recent runs" and open their post-run
 /// review, rendered from the same local rows.
 struct ProgressTabView: View {
@@ -29,6 +28,7 @@ struct ProgressTabView: View {
     }
 
     var body: some View {
+        let totals = TrainingTotals(workouts: workouts.map(\.dto))
         NavigationStack {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -36,9 +36,6 @@ struct ProgressTabView: View {
                     Text("Progress")
                         .font(.toroTitle())
                         .foregroundStyle(Color.fg)
-                    Text("All time")
-                        .font(.toroCaption())
-                        .foregroundStyle(Color.muted)
                 }
 
                 ToroCard {
@@ -47,21 +44,21 @@ struct ProgressTabView: View {
                             .font(.toroHeading())
                             .foregroundStyle(Color.fg)
                         HStack(alignment: .top) {
-                            StatNumeral(value: "0", label: "Workouts")
+                            StatNumeral(value: totals.workouts.formatted(), label: "Workouts")
                             Spacer()
-                            StatNumeral(value: "0", label: "Minutes")
+                            StatNumeral(value: totals.minutes.formatted(), label: "Minutes")
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
 
-                if recentRuns.isEmpty {
+                if totals.workouts == 0 {
                     ToroEmptyState(
                         systemImage: "chart.bar.fill",
                         title: "No progress yet",
                         message: "Finish a workout and your volume, mileage and load trends will land here."
                     )
-                } else {
+                } else if !recentRuns.isEmpty {
                     ToroCard {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Recent runs")

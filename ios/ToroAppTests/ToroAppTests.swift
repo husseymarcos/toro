@@ -21,7 +21,7 @@ final class ToroAppTests: XCTestCase {
     }
 
     func testEachTabBuilds() {
-        _ = TodayTabView()
+        _ = TodayTabView(isAtRoot: .constant(true))
         _ = PlanTabView()
         _ = ProgressTabView()
         _ = SettingsTabView()
@@ -53,11 +53,11 @@ final class ToroAppTests: XCTestCase {
     }
 
     @MainActor
-    func testSettingsViewBuilds() {
+    func testConnectionViewBuilds() {
         let defaults = UserDefaults(suiteName: "ToroAppTests-\(UUID().uuidString)")!
         let store = ServerSettingsStore(
             tokenStore: InMemoryTokenStore(), defaults: defaults)
-        _ = SettingsView(
+        _ = ConnectionView(
             store: store,
             syncEngine: SyncEngine(
                 container: try! ToroSchema.makeContainer(inMemory: true),
@@ -84,7 +84,7 @@ final class ToroAppTests: XCTestCase {
         let dto = builder.makeWorkout(id: UUID(), now: now, prior: nil)
 
         _ = RunWorkoutDetailView(workoutID: dto.id)
-        _ = PlannedRunRow(workout: dto)
+        _ = PlannedWorkoutRow(workout: dto)
         _ = RunBuilderView(existing: nil)
         _ = RunBuilderView(existing: dto)
         XCTAssertEqual(RunStepFormatting.paceText(dto.enduranceSteps[1]), "4:30–5:00/km")

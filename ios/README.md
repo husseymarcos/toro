@@ -11,7 +11,7 @@ edit the generated project by hand — edit `project.yml` and regenerate.
 |---|---|
 | `project.yml` | XcodeGen project definition (targets, schemes, settings) |
 | `Config.xcconfig` | Bundle identifiers (placeholder defaults, see below) |
-| `ToroApp/` | App target: `@main` (forced dark, SwiftData container + server settings store), the four-tab shell (`ContentView`, `Tabs/`), Obsidian Ember components (`Components/`), the server/token settings screen presented from the Settings tab (#28), GPS recorder controls hosted in Today (#41), the daily readiness check-in card on Today (#30; one check-in per day via `ReadinessCheckinStore` in ToroKit, saved locally then enqueued in the outbox), assets, entitlements (Info.plist is generated from `project.yml`). Design tokens are referenced in place from `design/generated/ToroTokens.swift` — never copy or hand-edit them here |
+| `ToroApp/` | App target: `@main` (forced dark, SwiftData container + server settings store), the four-tab shell (`ContentView`, `Tabs/`), Obsidian Ember components (`Components/`), the Today trail (`DayTrailView`; stop order and state live in ToroKit's `DayTrail`), the Settings list and its pages, including the server connection (`ConnectionView`, #28), GPS recorder controls hosted in Today (#41), the daily readiness check-in opened from the trail (#30; one check-in per day via `ReadinessCheckinStore` in ToroKit, saved locally then enqueued in the outbox), assets, entitlements (Info.plist is generated from `project.yml`). Design tokens are referenced in place from `design/generated/ToroTokens.swift` — never copy or hand-edit them here |
 | `ToroWidgets/` | Widget/Live Activity extension (placeholder widget for now) |
 | `ToroKit/` | Shared Swift package for pure logic; tests run without a simulator |
 | `ToroAppTests/` | Hosted unit tests for the app target |
@@ -34,7 +34,9 @@ when the timer/run tickets add them.
   screenshot upload, telemetry upload, progression/summary reads, and
   the `GET /up` health check). `ServerSettingsStore` owns the server
   URL (`UserDefaults`) and the bearer token (Keychain only, via
-  `TokenStoring`/`KeychainTokenStore`).
+  `TokenStoring`/`KeychainTokenStore`). `connect(serverURL:token:)`
+  saves them only after `/up` and an authorized read both succeed.
+  The app and the sync engine must share one store instance.
 - `Models/` — SwiftData `@Model` types matching the DTOs, with
   DTO⇄model mapping and `ToroSchema.makeContainer()`.
 
@@ -57,7 +59,8 @@ and exercise the client through a `URLProtocol` stub.
   (4xx) rejections dead-letter instead of blocking the queue;
   unauthorized/config errors halt the push so fixing Settings
   unblocks it. Status is observable (`idle` / `syncing` / `offline`
-  / `error`) with `pendingCount`, shown in Settings → Sync.
+  / `error`) with `pendingCount`, shown in Settings →
+  Connection.
 - Triggers: app foreground (`ContentView`), connectivity regained
   (`NWPathMonitorConnectivity` via `SyncEngine.start()`), and
   `BGAppRefreshTask` (`ToroApp/SyncBackgroundTask.swift`, identifier
@@ -72,8 +75,8 @@ harmless, and newer rows win last-write-wins in both directions.
 
 ## Active workout logger (#33)
 
-The Today tab starts a planned lift workout, starts an empty one, or
-resumes the active one (a planned lift with `startedAt` set and no
+The Today tab's trail starts a planned lift workout, starts an empty
+one, or resumes the active one (a planned lift with `startedAt` set and no
 `endedAt` — there is no in-progress status in the contract, so
 killing the app mid-workout resumes the same on-disk rows).
 
@@ -89,7 +92,8 @@ killing the app mid-workout resumes the same on-disk rows).
   mode and syncs later. Adding an exercise seeds its sets from the
   last session (type, weight, reps per position).
 - `ToroApp/WorkoutLoggerView.swift` + `ExercisePickerView.swift` —
-  the set table (previous / target / kg / reps / RIR, set-type menu,
+  the exercise search (`ToroKit/ExerciseSearch.swift`) and custom
+  exercises, and the set table (previous / target / kg / reps / RIR, set-type menu,
   one-tap done, add/remove set and exercise, finish). All numbers
   use monospaced digits and every control is at least 44pt tall.
 

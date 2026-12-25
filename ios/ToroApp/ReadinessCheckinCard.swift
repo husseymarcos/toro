@@ -2,7 +2,7 @@ import SwiftData
 import SwiftUI
 import ToroKit
 
-/// Daily readiness check-in card on Today (issue #30): sleep,
+/// Daily readiness check-in card (issue #30), opened from Today's trail: sleep,
 /// soreness, energy and bodyweight in a few taps. With no
 /// check-in today it shows the quick inputs (bodyweight
 /// pre-filled with the last logged value); once saved it
@@ -11,6 +11,9 @@ import ToroKit
 /// outbox (`SyncEngine.enqueue`), so it works in airplane mode
 /// and syncs when connectivity returns (ADR-0001).
 struct ReadinessCheckinCard: View {
+    /// Runs after a save lands locally and in the outbox.
+    var onSaved: () -> Void = {}
+
     @Environment(SyncEngine.self) private var syncEngine
     @Environment(HealthKitHealthStore.self) private var healthKitStore
     @Environment(\.modelContext) private var modelContext
@@ -169,9 +172,9 @@ struct ReadinessCheckinCard: View {
             sleepRow
 
             ratingRow(
-                label: "Soreness", selection: $soreness, idPrefix: "readiness.soreness")
+                label: "Soreness", words: ReadinessWords.soreness, selection: $soreness, idPrefix: "readiness.soreness")
             ratingRow(
-                label: "Energy", selection: $energy, idPrefix: "readiness.energy")
+                label: "Energy", words: ReadinessWords.energy, selection: $energy, idPrefix: "readiness.energy")
 
             bodyweightRow
 
@@ -202,31 +205,40 @@ struct ReadinessCheckinCard: View {
     }
 
     private var sleepRow: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
                 Text("Sleep")
                     .font(.toroLabel())
                     .foregroundStyle(Color.muted)
+                Spacer()
                 Text("\(sleepHours, specifier: "%.1f") h")
-                    .font(.toroBody())
+                    .font(.toroDisplay(size: 22))
                     .monospacedDigit()
                     .foregroundStyle(Color.fg)
             }
-            Spacer()
-            Stepper("", value: sleepBinding, in: 0...24, step: 0.5)
-                .labelsHidden()
+            // Nights past 12 h still fit: a longer Health value
+            // widens the track instead of being cut to the end.
+            Slider(value: sleepBinding, in: 0...max(12, sleepHours), step: 0.5)
+                .tint(Color.accent)
                 .accessibilityLabel("Sleep hours")
+                .accessibilityValue("\(sleepHours, specifier: "%.1f") hours")
                 .accessibilityIdentifier("readiness.sleep")
         }
     }
 
     private func ratingRow(
-        label: String, selection: Binding<Int>, idPrefix: String
+        label: String, words: [String], selection: Binding<Int>, idPrefix: String
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label)
-                .font(.toroLabel())
-                .foregroundStyle(Color.muted)
+            HStack {
+                Text(label)
+                    .font(.toroLabel())
+                    .foregroundStyle(Color.muted)
+                Spacer()
+                Text(words[selection.wrappedValue - 1])
+                    .font(.toroCaption())
+                    .foregroundStyle(Color.fg)
+            }
             HStack(spacing: 8) {
                 ForEach(1...5, id: \.self) { value in
                     let selected = selection.wrappedValue == value
@@ -238,7 +250,7 @@ struct ReadinessCheckinCard: View {
                             .monospacedDigit()
                             .foregroundStyle(selected ? Color.accentFg : Color.fg)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
+                            .frame(minHeight: 44)
                             .background(
                                 selected
                                     ? AnyShapeStyle(LinearGradient.glossAccent)
@@ -252,7 +264,7 @@ struct ReadinessCheckinCard: View {
                                         lineWidth: 1)
                             }
                     }
-                    .accessibilityLabel("\(label) \(value)")
+                    .accessibilityLabel("\(label) \(value), \(words[value - 1])")
                     .accessibilityIdentifier("\(idPrefix).\(value)")
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
@@ -478,12 +490,19 @@ struct ReadinessCheckinCard: View {
         }
 
         isEditing = false
+        onSaved()
         Task { await syncEngine.syncNow() }
     }
 
     private static func formatKg(_ value: Double) -> String {
         String(format: "%g", value)
     }
+}
+
+/// Words for the 1-5 ratings, shared by the form and Today's trail.
+enum ReadinessWords {
+    static let soreness = ["Fresh", "Fine", "A bit sore", "Sore", "Wrecked"]
+    static let energy = ["Empty", "Low", "Okay", "Good", "Flying"]
 }
 
 private extension View {

@@ -73,28 +73,38 @@ private struct RunSummaryStat: View {
     }
 }
 
-/// One planned run in a tab list: title, scheduled day, and the
-/// step/distance/time summary. Tapping opens `RunWorkoutDetailView`.
-struct PlannedRunRow: View {
+/// One planned workout in the Plan list: discipline icon, title, what
+/// is in it, and the scheduled day.
+struct PlannedWorkoutRow: View {
     let workout: WorkoutDTO
+
+    private var caption: String {
+        guard workout.discipline == .lift else {
+            return RunStepFormatting.summaryLine(for: workout.enduranceSteps)
+        }
+        let count = workout.workoutExercises.filter { $0.deletedAt == nil }.count
+        return count == 0 ? "No exercises yet"
+            : count == 1 ? "1 exercise" : "\(count) exercises"
+    }
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "figure.run")
+            Image(systemName: workout.discipline == .lift ? "dumbbell.fill" : "figure.run")
                 .font(.system(size: 20))
                 .foregroundStyle(Color.accent)
+                .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(workout.title)
                     .font(.toroHeading())
                     .foregroundStyle(Color.fg)
-                Text(RunStepFormatting.summaryLine(for: workout.enduranceSteps))
+                Text(caption)
                     .font(.toroCaption())
                     .foregroundStyle(Color.muted)
                     .lineLimit(1)
             }
             Spacer()
-            if let scheduledDate = workout.scheduledDate {
-                Text(scheduledDate.date, format: .dateTime.month().day())
+            if let day = workout.scheduledDate {
+                Text(day.date.formatted(.scheduledDay.month().day()))
                     .font(.toroCaption())
                     .foregroundStyle(Color.muted)
             }
@@ -102,7 +112,17 @@ struct PlannedRunRow: View {
                 .font(.caption2)
                 .foregroundStyle(Color.subtle)
         }
-        .padding(.vertical, 4)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
+}
+
+extension FormatStyle where Self == Date.FormatStyle {
+    /// For `CalendarDay.date`, which is midnight UTC: formatting it in
+    /// the device's zone shows the day before anywhere west of UTC.
+    /// Use `date.formatted(_:)`; `Text(_:format:)` swaps the zone back.
+    static var scheduledDay: Date.FormatStyle {
+        Date.FormatStyle(timeZone: .gmt)
     }
 }
 
@@ -165,7 +185,8 @@ struct RunWorkoutDetailView: View {
                         .font(.toroTitle())
                         .foregroundStyle(Color.fg)
                     if let scheduledDate = workout.scheduledDate {
-                        Text(scheduledDate.date, format: .dateTime.weekday(.wide).month(.wide).day())
+                        Text(scheduledDate.date.formatted(
+                            .scheduledDay.weekday(.wide).month(.wide).day()))
                             .font(.toroCaption())
                             .foregroundStyle(Color.muted)
                     }
