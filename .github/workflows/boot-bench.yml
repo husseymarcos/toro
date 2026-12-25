@@ -1,0 +1,64 @@
+name: Boot bench (temporary)
+on:
+  push:
+    branches: [exp/boot-bench]
+permissions:
+  contents: read
+jobs:
+  bench:
+    name: ${{ matrix.variant }}-${{ matrix.rep }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        rep: [1, 2, 3]
+        variant: [blocking, background, background-generic]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -fsSL -o "$RUNNER_TEMP/x.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q -o "$RUNNER_TEMP/x.zip" -d "$RUNNER_TEMP/x"
+          dirname "$(find "$RUNNER_TEMP/x" -name xcodegen -type f | head -1)" >> "$GITHUB_PATH"
+      - id: xcode
+        run: v=$(xcodebuild -version); echo "build=${v##* }" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/Library/Caches/toro-xcode-cas
+          key: cas-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-${{ hashFiles('ios/**', 'design/generated/ToroTokens.swift') }}
+          restore-keys: |
+            cas-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.build }}-
+      - run: xcodegen generate --spec ios/project.yml
+      - name: Measure
+        run: |
+          mark() { echo "BENCH ${{ matrix.variant }} ${{ matrix.rep }} $1 $(( $(date +%s) - T0 ))"; }
+          ID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | test("iOS-(1[89]|[2-9][0-9])")) | .value[] | select(.isAvailable and (.name | startswith("iPhone")))][0].udid')
+          T0=$(date +%s)
+          DEST="id=$ID"
+          case "${{ matrix.variant }}" in
+            blocking) xcrun simctl boot "$ID" ;;
+            *) nohup xcrun simctl boot "$ID" > boot.log 2>&1 & ;;
+          esac
+          [ "${{ matrix.variant }}" = background-generic ] && DEST='generic/platform=iOS Simulator'
+          mark boot_returned
+          xcodebuild build-for-testing -project ios/Toro.xcodeproj -scheme Toro \
+            -derivedDataPath DerivedData -destination "$DEST" ARCHS=arm64 \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="$HOME/Library/Caches/toro-xcode-cas" \
+            CODE_SIGNING_ALLOWED=NO > build.log 2>&1 || { tail -40 build.log; exit 1; }
+          mark built
+          xcrun simctl bootstatus "$ID" -b > /dev/null
+          mark booted
+          cat boot.log 2>/dev/null || true
+          APP=DerivedData/Build/Products/Debug-iphonesimulator/ToroApp.app
+          B=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
+          xcrun simctl install "$ID" "$APP"
+          xcrun simctl launch "$ID" "$B" || { sleep 15; xcrun simctl launch "$ID" "$B"; }
+          sleep 15
+          xcrun simctl terminate "$ID" "$B" || true
+          mark warm
+          xcodebuild test-without-building -project ios/Toro.xcodeproj -scheme Toro \
+            -derivedDataPath DerivedData -destination "id=$ID" \
+            -only-testing:ToroAppUITests/ToroAppUITests/testCapturesEachTab > test.log 2>&1 \
+            || { tail -40 test.log; mark test_failed; exit 1; }
+          mark tested
