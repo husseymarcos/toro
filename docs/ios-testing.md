@@ -119,6 +119,12 @@ temporary checkout. The second edit reversed the order of the three
 configurations. CAS alone had the lowest elapsed time in both trials.
 The cold runs shared the machine’s OS caches and ran only once each.
 
+## Reclaiming disk
+
+Deleting a worktree leaves its Xcode DerivedData behind.
+`scripts/prune-derived-data.sh` lists the folders whose checkout is
+gone; add `--delete` to remove them.
+
 ## Synchronization rules (enforced in CI)
 
 The `unit` job greps `ios/ToroAppUITests/` and fails on fixed
