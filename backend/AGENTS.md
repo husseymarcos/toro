@@ -18,9 +18,9 @@ This is a full-stack Laravel for Go application with an Inertia + React + TypeSc
 
 ## Commands
 
-- Run tests: `go test ./...` (filter by name, e.g. `go test ./tests/feature -run Posts`)
+- Vet and test: `scripts/check.sh` (filter by name, e.g. `scripts/check.sh ./tests/feature -run Posts`). Prefer it to bare `go vet` and `go test`: it shares compiled packages between git worktrees, so a new worktree does not recompile the app
 - Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `go run . <command>` if the `laravel` CLI is not installed
-- Vet Go: `go vet ./...`
+- Vet Go only: `go vet -trimpath ./...`
 - Format Go: `gofmt -w .`
 - Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
