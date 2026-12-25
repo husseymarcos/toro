@@ -36,25 +36,32 @@ Rules that keep it fast:
 # Unit tests: no simulator, the PR/main gate
 swift test --package-path ios/ToroKit
 
-# Compile-only build (what the PR `build` job runs)
-xcodegen generate --spec ios/project.yml
-xcodebuild build-for-testing \
-  -project ios/Toro.xcodeproj -scheme Toro \
-  -derivedDataPath DerivedData \
-  -destination 'generic/platform=iOS Simulator' \
-  COMPILATION_CACHE_ENABLE_CACHING=YES \
-  COMPILATION_CACHE_CAS_PATH="$HOME/Library/Caches/toro-xcode-cas" \
-  CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+# Compile the app and its tests
+scripts/ios.sh build
 
-# One UI test locally (pick an available iPhone on iOS 18+ first)
-xcrun simctl list devices available
-xcodebuild test \
-  -project ios/Toro.xcodeproj -scheme Toro \
-  -derivedDataPath DerivedData \
-  -destination 'id=<SIMULATOR_UDID>' \
-  -only-testing:ToroAppUITests/ToroAppUITests/testFeedbackSheetCapturesScreenshotAndSubmits \
-  CODE_SIGNING_ALLOWED=NO
+# One UI test, or several in one go
+scripts/ios.sh ui testFeedbackSheetCapturesScreenshotAndSubmits
+
+# Rerun without rebuilding, when no source changed
+scripts/ios.sh ui --no-build testFeedbackSheetCapturesScreenshotAndSubmits
+
+# Shut the test simulator down when you are done
+scripts/ios.sh stop
 ```
+
+### One heavy run at a time
+
+`scripts/ios.sh` queues builds and UI tests behind one lock per
+Mac, across all worktrees, and runs them on its own "Toro Tests"
+simulator. Without it, parallel agents pushed this 10-core Mac to
+a load average of 236 and terminated each other's app mid-test.
+
+- Do not call `xcodebuild` directly for local builds or tests.
+- "Queued behind …" means another worktree is running. Wait for
+  it; do not start a second copy or kill the first.
+- Never `simctl shutdown` or `erase` a simulator you did not boot.
+- `swift test` is short and needs no simulator, so it is not queued.
+  Prefer it, with `--filter`, while iterating.
 
 ## Xcode compilation cache
 
@@ -65,7 +72,7 @@ After a source change, Actions restores the latest compatible archive
 and Xcode checks the inputs of each compilation before reusing it.
 ToroKit’s separate SwiftPM unit job still caches its own `.build`.
 
-To check reuse locally, run the compile-only command twice with a new
+To check reuse locally, run the PR `build` job's `xcodebuild` command twice with a new
 `-derivedDataPath` each time and the same absolute CAS path. Look for
 `Cache hit` and `Cache miss` in the second build log. For CI comparisons,
 include cache restore and post-job save time in the job duration.
