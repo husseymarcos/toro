@@ -74,11 +74,43 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
+  main-gate:
+    name: main gate
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - name: Skip when a pull request already passed on this tree
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Merging an up-to-date PR leaves the tree unchanged, so its green
+          # run already covers main. Direct pushes and merges of stale
+          # branches have no matching tree and still run the tests, as does
+          # any failed lookup.
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha) || exit 0
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ios.yml/runs?event=pull_request&status=success&per_page=50") || exit 0
+          tested=$(jq --arg tree "$tree" \
+            '[.workflow_runs[] | select(.head_commit.tree_id == $tree)] | length' <<< "$runs") || exit 0
+          echo "Green pull request runs of tree $tree: $tested"
+          if [ "$tested" -gt 0 ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
   unit:
     name: unit (ToroKit)
-    needs: nightly-gate
-    # The gate only runs on schedule; elsewhere it is skipped and this proceeds.
-    if: ${{ !cancelled() && needs.nightly-gate.outputs.skip != 'true' }}
+    needs: [nightly-gate, main-gate]
+    # Each gate only runs on its own event; elsewhere it is skipped and this
+    # proceeds. A gate that errors has no output, so the tests run.
+    if: >-
+      ${{ !cancelled() && needs.nightly-gate.outputs.skip != 'true' &&
+      needs.main-gate.outputs.skip != 'true' }}
     runs-on: macos-latest
     timeout-minutes: 10
     env:
