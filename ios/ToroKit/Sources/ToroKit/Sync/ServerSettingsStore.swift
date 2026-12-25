@@ -21,6 +21,8 @@ public final class ServerSettingsStore: ObservableObject {
     @Published public var tokenText: String = ""
     @Published public private(set) var hasSavedToken: Bool
     @Published public private(set) var connectionState: ConnectionState = .idle
+    /// The last `connect` reached the server, which refused the token.
+    public private(set) var tokenWasRejected = false
 
     private let tokenStore: any TokenStoring
     private let defaults: UserDefaults
@@ -44,6 +46,11 @@ public final class ServerSettingsStore: ObservableObject {
         #else
         InMemoryTokenStore()
         #endif
+    }
+
+    /// A server address and token are both saved.
+    public var isConfigured: Bool {
+        hasSavedToken && !serverURLText.isEmpty
     }
 
     /// Builds an API client for the saved settings (token read from the
@@ -78,27 +85,55 @@ public final class ServerSettingsStore: ObservableObject {
         hasSavedToken = false
     }
 
-    /// Calls `GET /up` with the field values (falling back to the saved
-    /// token when the token field is empty) and records the outcome.
-    public func testConnection() async {
+    /// Checks that the server is up and accepts the token, then saves
+    /// both. Nothing is saved on failure, so a typo never replaces a
+    /// working connection. An empty `token` keeps the saved one.
+    @discardableResult
+    public func connect(serverURL: String, token: String) async -> Bool {
+        let url = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let newToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        let savedToken = (try? tokenStore.loadToken()) ?? nil
+        guard let effectiveToken = newToken.isEmpty ? savedToken : newToken else {
+            connectionState = .failure("Paste your access token first.")
+            return false
+        }
         connectionState = .testing
-        let fieldToken = tokenText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let tokenStore = self.tokenStore
-        let effectiveToken: String? = !fieldToken.isEmpty
-            ? fieldToken
-            : ((try? tokenStore.loadToken()) ?? nil)
+        tokenWasRejected = false
         do {
             let client = try ToroAPIClient(
-                baseURLString: serverURLText,
-                tokenProvider: { effectiveToken },
-                session: session
-            )
+                baseURLString: url, tokenProvider: { effectiveToken }, session: session)
             _ = try await client.testConnection()
+            // `/up` is public; only an authorized read proves the token.
+            _ = try await client.changes(
+                GymProfileDTO.self, since: Date(), queryItems: [])
+            serverURLText = url
+            tokenText = newToken
+            try save()
             connectionState = .success
-        } catch let error as ToroAPIError {
-            connectionState = .failure(error.message)
+            return true
         } catch {
-            connectionState = .failure(error.localizedDescription)
+            if case ToroAPIError.unauthorized = error { tokenWasRejected = true }
+            connectionState = .failure(Self.connectMessage(for: error))
+            return false
+        }
+    }
+
+    /// Clears a failure once the user edits the fields.
+    public func resetConnectionState() {
+        if connectionState != .testing { connectionState = .idle }
+    }
+
+    private static func connectMessage(for error: Error) -> String {
+        guard let error = error as? ToroAPIError else { return error.localizedDescription }
+        switch error {
+        case .invalidBaseURL:
+            return "The address should start with http:// or https://."
+        case .unauthorized:
+            return "The server is up, but it didn't accept that token."
+        case .transport:
+            return "Couldn't reach that address. Check it, and that the server is running."
+        default:
+            return error.message
         }
     }
 }

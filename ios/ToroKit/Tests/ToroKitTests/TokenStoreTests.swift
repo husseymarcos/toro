@@ -79,48 +79,77 @@ final class TokenStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testSettingsStoreTestConnectionSuccess() async throws {
-        let defaults = UserDefaults(suiteName: "ToroTests-\(UUID().uuidString)")!
-        let store = ServerSettingsStore(
-            tokenStore: InMemoryTokenStore(), defaults: defaults,
+    private func makeStore(
+        _ tokenStore: InMemoryTokenStore = InMemoryTokenStore()
+    ) -> ServerSettingsStore {
+        ServerSettingsStore(
+            tokenStore: tokenStore,
+            defaults: UserDefaults(suiteName: "ToroTests-\(UUID().uuidString)")!,
             session: StubURLProtocol.makeSession())
-        store.serverURLText = "http://server.test"
-        store.tokenText = "tok-abc-123"
+    }
 
+    /// `/up` answers for anyone; every other path wants "good-token".
+    private func stubServer() {
         StubURLProtocol.reset { request in
-            StubURLProtocol.respond(
-                for: request, body: FixtureLoader.data("health_up"))
+            if request.url?.path == "/up" {
+                return StubURLProtocol.respond(
+                    for: request, body: FixtureLoader.data("health_up"))
+            }
+            let authorized = request.value(
+                forHTTPHeaderField: "Authorization") == "Bearer good-token"
+            return StubURLProtocol.respond(
+                for: request, statusCode: authorized ? 200 : 401,
+                body: Data("[]".utf8))
         }
-        await store.testConnection()
-        XCTAssertEqual(store.connectionState, .success)
-        XCTAssertEqual(
-            StubURLProtocol.lastRequest?.value(forHTTPHeaderField: "Authorization"),
-            "Bearer tok-abc-123")
     }
 
     @MainActor
-    func testSettingsStoreTestConnectionFailure() async throws {
-        let defaults = UserDefaults(suiteName: "ToroTests-\(UUID().uuidString)")!
-        let store = ServerSettingsStore(
-            tokenStore: InMemoryTokenStore(), defaults: defaults,
-            session: StubURLProtocol.makeSession())
+    func testConnectSavesAfterTheServerAcceptsTheToken() async throws {
+        let tokenStore = InMemoryTokenStore()
+        let store = makeStore(tokenStore)
+        stubServer()
+        let connected = await store.connect(
+            serverURL: " http://server.test ", token: "good-token")
+        XCTAssertTrue(connected, "\(store.connectionState)")
+        XCTAssertEqual(store.connectionState, .success)
+        XCTAssertEqual(store.serverURLText, "http://server.test")
+        XCTAssertEqual(try tokenStore.loadToken(), "good-token")
+
+        // An empty token field reuses the saved one.
+        let again = await store.connect(serverURL: "http://server.test", token: "")
+        XCTAssertTrue(again)
+    }
+
+    @MainActor
+    func testConnectRejectsAWrongTokenAndKeepsTheOldConnection() async throws {
+        let tokenStore = InMemoryTokenStore()
+        try tokenStore.saveToken("good-token")
+        let store = makeStore(tokenStore)
         store.serverURLText = "http://server.test"
+        stubServer()
+        let connected = await store.connect(serverURL: "http://other.test", token: "bad")
+        XCTAssertFalse(connected)
+        XCTAssertEqual(
+            store.connectionState,
+            .failure("The server is up, but it didn't accept that token."))
+        XCTAssertTrue(store.tokenWasRejected)
+        XCTAssertEqual(try tokenStore.loadToken(), "good-token")
+        XCTAssertEqual(store.serverURLText, "http://server.test")
+    }
 
-        StubURLProtocol.reset { request in
-            StubURLProtocol.respond(for: request, statusCode: 500, body: Data())
-        }
-        await store.testConnection()
-        guard case .failure(let message) = store.connectionState else {
-            return XCTFail("Expected failure, got \(store.connectionState)")
-        }
-        XCTAssertFalse(message.isEmpty)
-
-        // Invalid URL also surfaces as a failure state, not a crash.
-        store.serverURLText = "not a url"
-        await store.testConnection()
-        guard case .failure = store.connectionState else {
-            return XCTFail("Expected failure for invalid URL")
-        }
+    @MainActor
+    func testConnectExplainsBadInput() async throws {
+        let store = makeStore()
+        stubServer()
+        _ = await store.connect(serverURL: "http://server.test", token: " ")
+        XCTAssertEqual(store.connectionState, .failure("Paste your access token first."))
+        _ = await store.connect(serverURL: "not a url", token: "good-token")
+        XCTAssertEqual(
+            store.connectionState,
+            .failure("The address should start with http:// or https://."))
+        XCTAssertFalse(store.tokenWasRejected)
+        store.resetConnectionState()
+        XCTAssertEqual(store.connectionState, .idle)
     }
 
     @MainActor
