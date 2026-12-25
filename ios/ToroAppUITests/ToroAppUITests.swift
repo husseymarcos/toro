@@ -57,24 +57,29 @@ final class ToroAppUITests: XCTestCase {
         capture(app, named: "today-after-feedback")
     }
 
-    /// Readiness card (#30): the form saves a check-in for today
-    /// (bodyweight typed, soreness picked), collapses to the
-    /// summary, and Edit reopens the form with the saved values.
+    /// Readiness check-in (#30), opened from the trail's first stop:
+    /// the form saves today's check-in (bodyweight typed, soreness
+    /// picked) and closes; reopening shows the summary, and Edit
+    /// reopens the form with the saved values.
     /// Handles a simulator that already holds today's check-in
     /// from an earlier run by going through Edit first.
     func testReadinessCheckinSaveAndEdit() {
         let app = XCUIApplication()
         app.launch()
 
+        let checkinStop = app.buttons["trail-checkin"]
+        XCTAssertTrue(checkinStop.waitForExistence(timeout: 10))
+        checkinStop.tap()
+
         let saveButton = app.buttons["readiness.save"]
         let editButton = app.buttons["readiness.edit"]
-        if editButton.waitForExistence(timeout: 10) {
+        if editButton.waitForExistence(timeout: 3) {
             editButton.tap()
         }
         XCTAssertTrue(
             saveButton.waitForExistence(timeout: 10),
             "Readiness form should be showing (fresh or via Edit)")
-        XCTAssertTrue(app.steppers["readiness.sleep"].exists)
+        XCTAssertTrue(app.sliders["readiness.sleep"].exists)
         capture(app, named: "readiness-form")
 
         let soreness4 = app.buttons["readiness.soreness.4"]
@@ -98,13 +103,19 @@ final class ToroAppUITests: XCTestCase {
         note.typeText("Legs heavy")
         app.buttons["readiness.done"].tap()
 
-        app.swipeUp()
+        XCTAssertTrue(scrollsToHittable(app, saveButton))
         saveButton.tap()
+        XCTAssertTrue(
+            saveButton.waitForNonExistence(timeout: 10),
+            "Saving should close the check-in sheet")
+        settle()
+        capture(app, named: "today-checked-in")
+        checkinStop.tap()
 
         let savedWeight = app.staticTexts["81.5 kg"]
         XCTAssertTrue(
             savedWeight.waitForExistence(timeout: 10),
-            "After saving, the card should collapse to today's summary")
+            "Reopening the stop should show today's summary")
         XCTAssertTrue(app.buttons["readiness.edit"].exists)
         capture(app, named: "readiness-saved")
 
@@ -135,12 +146,17 @@ final class ToroAppUITests: XCTestCase {
         app.launch()
 
         let resume = app.buttons["resume-workout-button"]
-        let startEmpty = app.buttons["start-empty-workout-button"]
+        let startSomething = app.buttons["today-start-button"]
         if resume.waitForExistence(timeout: 8), resume.isHittable || scrollsToHittable(app, resume) {
             resume.tap()
         } else {
+            XCTAssertTrue(startSomething.waitForExistence(timeout: 10))
+            startSomething.tap()
+            let startEmpty = app.buttons["start-empty-workout-button"]
             XCTAssertTrue(startEmpty.waitForExistence(timeout: 10))
-            XCTAssertTrue(scrollsToHittable(app, startEmpty))
+            // The row exists while the sheet is still sliding in;
+            // a tap then lands where the row no longer is.
+            waitUntilStill(startEmpty)
             startEmpty.tap()
         }
 
@@ -149,26 +165,32 @@ final class ToroAppUITests: XCTestCase {
         capture(app, named: "workout-empty")
 
         addExercise.tap()
-        let nameField = app.textFields["custom-exercise-name"]
+        let searchField = app.textFields["exercise-search"]
         let pickerReady = waitForPickerField(
-            app, nameField: nameField, addExercise: addExercise)
+            app, field: searchField, addExercise: addExercise)
         XCTAssertTrue(
-            pickerReady, "Picker should present with the custom-exercise field")
+            pickerReady, "Picker should present with the search field")
         if !pickerReady {
             XCTFail("""
-                Picker missing: nameExists=\(nameField.exists) \
+                Picker missing: searchExists=\(searchField.exists) \
                 addExists=\(addExercise.exists) addHittable=\(addExercise.isHittable)
                 \(app.debugDescription)
                 """)
         }
-        XCTAssertTrue(scrollsToHittable(app, nameField))
-        if !typesIntoField(app, nameField, "Bench Press") {
+        if !typesIntoField(app, searchField, "Bench Press") {
             XCTFail("""
-                Exercise name field rejected typing: value=\(String(describing: nameField.value))
+                Exercise search rejected typing: value=\(String(describing: searchField.value))
                 \(app.debugDescription)
                 """)
         }
         tapKeyboardDone(app)
+        app.buttons["new-exercise-button"].tap()
+        let nameField = app.textFields["custom-exercise-name"]
+        XCTAssertTrue(nameField.waitForExistence(timeout: 10))
+        XCTAssertEqual(
+            nameField.value as? String, "Bench Press",
+            "Creating should start from the searched name")
+        capture(app, named: "exercise-create")
         let create = app.buttons["create-custom-exercise-button"]
         XCTAssertTrue(waitUntilExists(app, create))
         // No scroll-to-visible assert for the button: XCUI tap
@@ -258,9 +280,12 @@ final class ToroAppUITests: XCTestCase {
         )
         wait(for: [dismissed], timeout: 10)
         XCTAssertTrue(
-            app.buttons["start-empty-workout-button"]
-                .waitForExistence(timeout: 10),
-            "Summary Done must return to Today with no active workout")
+            startSomething.waitForExistence(timeout: 10),
+            "Summary Done must return to Today")
+        XCTAssertFalse(
+            resume.exists, "No workout should be active after finishing")
+        settle(seconds: 2)
+        capture(app, named: "today-workout-done")
     }
 
     /// Waits for the picker's name field, helping it along
@@ -268,18 +293,29 @@ final class ToroAppUITests: XCTestCase {
     /// Add button is still hittable underneath), tap Add again;
     /// otherwise swipe up so below-the-fold content renders.
     private func waitForPickerField(
-        _ app: XCUIApplication, nameField: XCUIElement,
+        _ app: XCUIApplication, field: XCUIElement,
         addExercise: XCUIElement
     ) -> Bool {
         for _ in 0..<8 {
-            if nameField.waitForExistence(timeout: 2) { return true }
+            if field.waitForExistence(timeout: 2) { return true }
             if addExercise.exists && addExercise.isHittable {
                 addExercise.tap()
             } else {
                 app.swipeUp()
             }
         }
-        return nameField.exists
+        return field.exists
+    }
+
+    /// Waits until an element's frame stops changing between polls.
+    private func waitUntilStill(_ element: XCUIElement) {
+        var last = CGRect.null
+        for _ in 0..<20 {
+            let frame = element.frame
+            if frame == last { return }
+            last = frame
+            settle(seconds: 0.3)
+        }
     }
 
     /// Waits for an element to exist, swiping up between polls so
