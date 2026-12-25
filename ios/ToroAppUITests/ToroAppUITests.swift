@@ -145,12 +145,16 @@ final class ToroAppUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
 
+        // The + button is always on Today and renders together with
+        // Resume, so wait for it. A wait for Resume alone runs out
+        // its timeout on every fresh install.
         let resume = app.buttons["resume-workout-button"]
         let startSomething = app.buttons["today-start-button"]
-        if resume.waitForExistence(timeout: 8), resume.isHittable || scrollsToHittable(app, resume) {
+        XCTAssertTrue(startSomething.appears(within: 10))
+        if resume.exists {
+            XCTAssertTrue(scrollsToHittable(app, resume))
             resume.tap()
         } else {
-            XCTAssertTrue(startSomething.waitForExistence(timeout: 10))
             startSomething.tap()
             let startEmpty = app.buttons["start-empty-workout-button"]
             XCTAssertTrue(startEmpty.waitForExistence(timeout: 10))
@@ -225,7 +229,7 @@ final class ToroAppUITests: XCTestCase {
         tapKeyboardDone(app)
 
         let done = app.buttons["Mark set done"].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        XCTAssertTrue(done.appears(within: 10))
         if !scrollsToHittable(app, done) {
             XCTFail("""
                 Done button never became visible: frame=\(done.frame) \
@@ -241,7 +245,7 @@ final class ToroAppUITests: XCTestCase {
         capture(app, named: "workout-logged")
 
         let finish = app.buttons["Finish workout"]
-        XCTAssertTrue(finish.waitForExistence(timeout: 10))
+        XCTAssertTrue(finish.appears(within: 10))
         finish.tap()
 
         // Finishing replaces the logger with the post-workout
@@ -249,17 +253,17 @@ final class ToroAppUITests: XCTestCase {
         // first-ever set for this exercise is a PR on every metric.
         let summary = app.descendants(matching: .any)["workout-summary-screen"]
         XCTAssertTrue(
-            summary.waitForExistence(timeout: 10),
+            summary.appears(within: 10),
             "Finishing must open the post-workout summary")
         XCTAssertTrue(
             app.descendants(matching: .any)["workout-summary-prs"]
-                .waitForExistence(timeout: 10),
+                .appears(within: 10),
             "A first completed set should show PRs")
         settle()
         capture(app, named: "workout-summary")
 
         let summaryDone = app.buttons["workout-summary-done"]
-        XCTAssertTrue(summaryDone.waitForExistence(timeout: 10))
+        XCTAssertTrue(summaryDone.appears(within: 10))
         summaryDone.tap()
         let dismissed = expectation(
             for: NSPredicate(format: "exists == false"),
@@ -311,7 +315,7 @@ final class ToroAppUITests: XCTestCase {
         _ app: XCUIApplication, _ element: XCUIElement
     ) -> Bool {
         for _ in 0..<6 {
-            if element.waitForExistence(timeout: 2) { return true }
+            if element.appears(within: 2) { return true }
             app.swipeUp()
         }
         return element.exists
@@ -419,7 +423,7 @@ final class ToroAppUITests: XCTestCase {
                 element.tap()
             }
             let focused = app.keyboards.firstMatch
-                .waitForExistence(timeout: 4)
+                .appears(within: 4)
             // No element.typeText fallback: it does not focus
             // either, and its synth failure records a hard error.
             guard focused else { continue }
@@ -463,7 +467,7 @@ final class ToroAppUITests: XCTestCase {
     /// visible item remains to resolve.
     private func tapKeyboardDone(_ app: XCUIApplication) {
         let keyboard = app.keyboards.firstMatch
-        guard keyboard.waitForExistence(timeout: 5) else { return }
+        guard keyboard.appears(within: 5) else { return }
         let deadline = Date().addingTimeInterval(8)
         var lastFrame = CGRect.null
         var stablePolls = 0
@@ -626,5 +630,15 @@ final class ToroAppUITests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+}
+
+private extension XCUIElement {
+    /// `waitForExistence` that returns at once for an element
+    /// already on screen. The framework version first checks after
+    /// a full second. Keep that version right before a screenshot,
+    /// where the pause lets a transition finish.
+    func appears(within timeout: TimeInterval) -> Bool {
+        exists || waitForExistence(timeout: timeout)
     }
 }
