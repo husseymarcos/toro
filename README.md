@@ -47,7 +47,7 @@ Run the tests (in-memory SQLite, no database setup needed):
 
 ```sh
 cd backend
-go test ./...
+scripts/check.sh         # go vet + go test, sharing compiled packages between worktrees
 ```
 
 For Postgres (production), set `DB_CONNECTION=pgsql` with `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, and `DB_PASSWORD` in `backend/.env` or the process environment — or set `DATABASE_URL=postgres://…` directly, which takes precedence. Build the single production binary with `go build -o app .` and run `./app` (plus `./app migrate --force` before serving new code).
@@ -59,6 +59,7 @@ Toro serves a remote MCP server at `/mcp` (Streamable HTTP, same binary) behind 
 ```sh
 cd backend
 go run . user:create               # once, on a fresh install — prompts for name, email, password
+# or unattended: printf '%s\n' "$PASSWORD" | go run . user:create --password-stdin "Your Name" you@example.com
 go run . token:create claude-mcp   # prints the toro_… token once — store it now
 claude mcp add --transport http toro http://127.0.0.1:8000/mcp \
   --header "Authorization: Bearer toro_…"

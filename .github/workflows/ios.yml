@@ -4,13 +4,13 @@ name: iOS
 # - pull_request: unit tests + a compile-only build. No simulator
 #   boot, no UI test execution.
 # - push to main: unit tests only (~1 minute, green-or-red fast).
-#   Simulator UI shards never gate main: a cold simulator boot
-#   plus xcodebuild overhead costs 4-12 minutes per shard even
-#   when every test passes quickly.
-# - schedule (nightly) + workflow_dispatch: the full UI suite,
-#   sharded across parallel jobs. This is where simulator tests
+#   Simulator UI tests never gate main: a cold simulator boot
+#   plus xcodebuild overhead costs about nine minutes even when
+#   every test passes quickly.
+# - schedule (nightly) + workflow_dispatch: the full UI suite
+#   in one job, so setup is paid once. This is where simulator tests
 #   belong; run them manually with workflow_dispatch when a fix
-#   needs proof before the nightly. The nightly skips a commit
+#   needs proof before the nightly. The nightly skips a tree
 #   that already had a full run, so a quiet repo stays quiet.
 # - merge_group: unit tests only, as the fast merge-queue gate.
 # - Branch pushes do not trigger a second run: pull_request alone
@@ -51,27 +51,66 @@ jobs:
     outputs:
       skip: ${{ steps.check.outputs.skip }}
     steps:
-      - name: Skip when this commit already had a full run
+      - name: Skip when this tree already had a full run
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           # A skipped nightly concludes "success" too, but only after
-          # an earlier full run on the same commit, so it is safe to count.
-          tested=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ios.yml/runs?head_sha=$GITHUB_SHA&status=completed&per_page=100" \
-            --jq '[.workflow_runs[]
-              | select(.event == "schedule" or .event == "workflow_dispatch")
-              | select(.conclusion == "success" or .conclusion == "failure")] | length')
-          echo "Earlier full runs of $GITHUB_SHA: $tested"
+          # an earlier full run on the same tree, so it is safe to count.
+          # Compare trees, not commits: merging a branch that was already
+          # proven with workflow_dispatch changes the SHA, not the code.
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          tested=0
+          for event in schedule workflow_dispatch; do
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ios.yml/runs?event=$event&status=completed&per_page=50" \
+              | jq --arg tree "$tree" '[.workflow_runs[]
+                | select(.head_commit.tree_id == $tree)
+                | select(.conclusion == "success" or .conclusion == "failure")] | length')
+            tested=$((tested + count))
+          done
+          echo "Earlier full runs of tree $tree: $tested"
+          if [ "$tested" -gt 0 ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  main-gate:
+    name: main gate
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - name: Skip when a pull request already passed on this tree
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Merging an up-to-date PR leaves the tree unchanged, so its green
+          # run already covers main. Direct pushes and merges of stale
+          # branches have no matching tree and still run the tests, as does
+          # any failed lookup.
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha) || exit 0
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ios.yml/runs?event=pull_request&status=success&per_page=50") || exit 0
+          tested=$(jq --arg tree "$tree" \
+            '[.workflow_runs[] | select(.head_commit.tree_id == $tree)] | length' <<< "$runs") || exit 0
+          echo "Green pull request runs of tree $tree: $tested"
           if [ "$tested" -gt 0 ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
   unit:
     name: unit (ToroKit)
-    needs: nightly-gate
-    # The gate only runs on schedule; elsewhere it is skipped and this proceeds.
-    if: ${{ !cancelled() && needs.nightly-gate.outputs.skip != 'true' }}
+    needs: [nightly-gate, main-gate]
+    # Each gate only runs on its own event; elsewhere it is skipped and this
+    # proceeds. A gate that errors has no output, so the tests run.
+    if: >-
+      ${{ !cancelled() && needs.nightly-gate.outputs.skip != 'true' &&
+      needs.main-gate.outputs.skip != 'true' }}
     runs-on: macos-latest
     timeout-minutes: 10
     env:
@@ -163,6 +202,7 @@ jobs:
             -scheme Toro \
             -derivedDataPath DerivedData \
             -destination 'generic/platform=iOS Simulator' \
+            ARCHS=arm64 \
             COMPILATION_CACHE_ENABLE_CACHING=YES \
             COMPILATION_CACHE_CAS_PATH="$HOME/Library/Caches/toro-xcode-cas" \
             CODE_SIGNING_ALLOWED=NO \
@@ -179,25 +219,25 @@ jobs:
           fi
 
   ui:
-    name: ui (${{ matrix.shard }})
+    name: ui
     needs: nightly-gate
     if: >-
       ${{ !cancelled() && needs.nightly-gate.outputs.skip != 'true' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
-      JOB_BUDGET_SECONDS: "1200"
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - shard: logger
-            tests: testWorkoutLoggerFlowCapturesScreenshots
-          - shard: runs
-            tests: testRunViewerAndBuilderScreenshots testSimulatedGPXRunCompletesEndToEnd testRunReviewFromSeededRun
-          - shard: tabs
-            tests: testCapturesEachTab testFeedbackSheetCapturesScreenshotAndSubmits
+      JOB_BUDGET_SECONDS: "1800"
+      # One job on purpose: build, boot and warm-up cost about nine minutes
+      # per runner and the tests about eight in total, so sharding spends
+      # most of its macOS minutes repeating setup.
+      UI_TESTS: >-
+        testWorkoutLoggerFlowCapturesScreenshots
+        testRunViewerAndBuilderScreenshots
+        testSimulatedGPXRunCompletesEndToEnd
+        testRunReviewFromSeededRun
+        testCapturesEachTab
+        testFeedbackSheetCapturesScreenshotAndSubmits
     steps:
       - name: Record job start
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
@@ -268,10 +308,10 @@ jobs:
             || { sleep 15; xcrun simctl launch "$SIM_ID" "$BUNDLE_ID"; }
           sleep 15
           xcrun simctl terminate "$SIM_ID" "$BUNDLE_ID" || true
-      - name: Run UI tests (${{ matrix.shard }})
+      - name: Run UI tests
         run: |
           ARGS=()
-          for t in ${{ matrix.tests }}; do
+          for t in $UI_TESTS; do
             ARGS+=("-only-testing:ToroAppUITests/ToroAppUITests/$t")
           done
           xcodebuild test-without-building \
