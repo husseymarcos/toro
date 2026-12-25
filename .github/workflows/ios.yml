@@ -4,11 +4,11 @@ name: iOS
 # - pull_request: unit tests + a compile-only build. No simulator
 #   boot, no UI test execution.
 # - push to main: unit tests only (~1 minute, green-or-red fast).
-#   Simulator UI shards never gate main: a cold simulator boot
-#   plus xcodebuild overhead costs 4-12 minutes per shard even
-#   when every test passes quickly.
-# - schedule (nightly) + workflow_dispatch: the full UI suite,
-#   sharded across parallel jobs. This is where simulator tests
+#   Simulator UI tests never gate main: a cold simulator boot
+#   plus xcodebuild overhead costs about nine minutes even when
+#   every test passes quickly.
+# - schedule (nightly) + workflow_dispatch: the full UI suite
+#   in one job, so setup is paid once. This is where simulator tests
 #   belong; run them manually with workflow_dispatch when a fix
 #   needs proof before the nightly. The nightly skips a tree
 #   that already had a full run, so a quiet repo stays quiet.
@@ -219,25 +219,25 @@ jobs:
           fi
 
   ui:
-    name: ui (${{ matrix.shard }})
+    name: ui
     needs: nightly-gate
     if: >-
       ${{ !cancelled() && needs.nightly-gate.outputs.skip != 'true' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
-      JOB_BUDGET_SECONDS: "1200"
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - shard: logger
-            tests: testWorkoutLoggerFlowCapturesScreenshots
-          - shard: runs
-            tests: testRunViewerAndBuilderScreenshots testSimulatedGPXRunCompletesEndToEnd testRunReviewFromSeededRun
-          - shard: tabs
-            tests: testCapturesEachTab testFeedbackSheetCapturesScreenshotAndSubmits
+      JOB_BUDGET_SECONDS: "1800"
+      # One job on purpose: build, boot and warm-up cost about nine minutes
+      # per runner and the tests about eight in total, so sharding spends
+      # most of its macOS minutes repeating setup.
+      UI_TESTS: >-
+        testWorkoutLoggerFlowCapturesScreenshots
+        testRunViewerAndBuilderScreenshots
+        testSimulatedGPXRunCompletesEndToEnd
+        testRunReviewFromSeededRun
+        testCapturesEachTab
+        testFeedbackSheetCapturesScreenshotAndSubmits
     steps:
       - name: Record job start
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
@@ -308,10 +308,10 @@ jobs:
             || { sleep 15; xcrun simctl launch "$SIM_ID" "$BUNDLE_ID"; }
           sleep 15
           xcrun simctl terminate "$SIM_ID" "$BUNDLE_ID" || true
-      - name: Run UI tests (${{ matrix.shard }})
+      - name: Run UI tests
         run: |
           ARGS=()
-          for t in ${{ matrix.tests }}; do
+          for t in $UI_TESTS; do
             ARGS+=("-only-testing:ToroAppUITests/ToroAppUITests/$t")
           done
           xcodebuild test-without-building \
