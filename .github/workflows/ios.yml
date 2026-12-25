@@ -170,6 +170,7 @@ jobs:
             -scheme Toro \
             -derivedDataPath DerivedData \
             -destination 'generic/platform=iOS Simulator' \
+            ARCHS=arm64 \
             COMPILATION_CACHE_ENABLE_CACHING=YES \
             COMPILATION_CACHE_CAS_PATH="$HOME/Library/Caches/toro-xcode-cas" \
             CODE_SIGNING_ALLOWED=NO \
