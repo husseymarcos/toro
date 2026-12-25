@@ -404,6 +404,60 @@ final class WorkoutLoggerTests: XCTestCase {
         XCTAssertNotNil(resumedSet.completedAt)
     }
 
+    // MARK: - Form input
+
+    func testTypedSetValuesCommitClearAndIgnoreInvalidText() throws {
+        let container = try ToroSchema.makeContainer(inMemory: true)
+        let context = ModelContext(container)
+        let logger = WorkoutLogger()
+        let workout = try logger.startEmptyWorkout(in: context)
+        let exercise = try logger.createCustomExercise(
+            name: "Row", primaryMuscle: "Back", to: workout, in: context)
+        let set = try XCTUnwrap(exercise.workoutSets?.first)
+
+        try logger.commitWeight(" 62,5 ", on: set, in: context)
+        try logger.commitReps("8 ", on: set, in: context)
+        try logger.commitRIR("1.5", on: set, in: context)
+        XCTAssertEqual(set.weightKg, 62.5)
+        XCTAssertEqual(set.reps, 8)
+        XCTAssertEqual(set.rir, 1.5)
+
+        let saved = set.clientUpdatedAt
+        try logger.commitWeight("62.", on: set, in: context)
+        XCTAssertEqual(set.weightKg, 62, "A trailing separator still parses")
+        try logger.commitWeight("62.5", on: set, in: context)
+        let stamp = set.clientUpdatedAt
+        XCTAssertGreaterThan(stamp, saved)
+
+        try logger.commitWeight("62,50", on: set, in: context)
+        try logger.commitWeight("6x", on: set, in: context)
+        try logger.commitReps("8.5", on: set, in: context)
+        try logger.commitRIR("-", on: set, in: context)
+        XCTAssertEqual(set.weightKg, 62.5)
+        XCTAssertEqual(set.reps, 8)
+        XCTAssertEqual(set.rir, 1.5)
+        XCTAssertEqual(
+            set.clientUpdatedAt, stamp, "Unchanged or invalid text writes nothing")
+
+        try logger.commitWeight(" ", on: set, in: context)
+        try logger.commitReps("", on: set, in: context)
+        try logger.commitRIR("", on: set, in: context)
+        XCTAssertNil(set.weightKg)
+        XCTAssertNil(set.reps)
+        XCTAssertNil(set.rir)
+    }
+
+    func testCustomExerciseFieldsTrimAndDefaultTheMuscle() throws {
+        let typed = try XCTUnwrap(WorkoutLogging.customExerciseFields(
+            name: " Bench Press\n", muscle: " Chest "))
+        XCTAssertEqual(typed.name, "Bench Press")
+        XCTAssertEqual(typed.primaryMuscle, "Chest")
+        XCTAssertEqual(
+            WorkoutLogging.customExerciseFields(name: "Row", muscle: " ")?.primaryMuscle,
+            "General")
+        XCTAssertNil(WorkoutLogging.customExerciseFields(name: " \n", muscle: "Back"))
+    }
+
     // MARK: - Toggles, reindexing, discard
 
     func testToggleDoneTwiceAndRemoveSetReindexes() throws {

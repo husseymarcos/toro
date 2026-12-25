@@ -274,6 +274,43 @@ public final class WorkoutLogger {
         try persist(set, in: context)
     }
 
+    // MARK: Typed set values. Blank clears the value; text that is not
+    // a number, or equals the saved value, writes nothing.
+
+    public func commitWeight(
+        _ text: String, on set: WorkoutSet, in context: ModelContext
+    ) throws {
+        try commit(text, parse: WorkoutLogging.parseDecimal, current: set.weightKg) {
+            try setWeight($0, on: set, in: context)
+        }
+    }
+
+    public func commitReps(
+        _ text: String, on set: WorkoutSet, in context: ModelContext
+    ) throws {
+        try commit(text, parse: { Int($0) }, current: set.reps) {
+            try setReps($0, on: set, in: context)
+        }
+    }
+
+    public func commitRIR(
+        _ text: String, on set: WorkoutSet, in context: ModelContext
+    ) throws {
+        try commit(text, parse: WorkoutLogging.parseDecimal, current: set.rir) {
+            try setRIR($0, on: set, in: context)
+        }
+    }
+
+    private func commit<Value: Equatable>(
+        _ text: String, parse: (String) -> Value?, current: Value?,
+        write: (Value?) throws -> Void
+    ) throws {
+        let text = text.trimmingCharacters(in: .whitespaces)
+        let value = parse(text)
+        guard text.isEmpty || value != nil, value != current else { return }
+        try write(value)
+    }
+
     public func setType(
         _ type: SetType, on set: WorkoutSet, in context: ModelContext
     ) throws {

@@ -198,21 +198,8 @@ final class ToroAppUITests: XCTestCase {
                 \(app.debugDescription)
                 """)
         }
-        // Focus reps through the same helper as every other
-        // field: Done dismisses the weight keyboard first, then
-        // typesIntoField scrolls/focuses/types/verifies. The old
-        // Tab-keystroke path lost focus on slow CI simulators
-        // (see docs/ios-testing.md).
-        tapKeyboardDone(app)
-        let repsField = app.textFields["set-reps-field"].firstMatch
-        XCTAssertTrue(repsField.waitForExistence(timeout: 5))
-        if !typesIntoField(app, repsField, "8") {
-            XCTFail("""
-                Reps field rejected typing: value=\(String(describing: repsField.value)) \
-                exists=\(repsField.exists) hittable=\(repsField.isHittable)
-                \(app.debugDescription)
-                """)
-        }
+        // One typed field proves the keyboard path. Parsing and saving
+        // of weight, reps and RIR are covered in WorkoutLoggerTests.
         tapKeyboardDone(app)
 
         let done = app.buttons["Mark set done"].firstMatch

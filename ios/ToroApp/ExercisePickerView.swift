@@ -29,8 +29,8 @@ struct ExercisePickerView: View {
         exercises.filter { $0.deletedAt == nil }
     }
 
-    private var trimmedCustomName: String {
-        customName.trimmingCharacters(in: .whitespacesAndNewlines)
+    private var canCreate: Bool {
+        WorkoutLogging.customExerciseFields(name: customName, muscle: customMuscle) != nil
     }
 
     var body: some View {
@@ -92,8 +92,8 @@ struct ExercisePickerView: View {
                         ToroPrimaryButton(title: "Add custom exercise") {
                             createCustom()
                         }
-                        .disabled(trimmedCustomName.isEmpty)
-                        .opacity(trimmedCustomName.isEmpty ? 0.55 : 1)
+                        .disabled(!canCreate)
+                        .opacity(canCreate ? 1 : 0.55)
                         .accessibilityIdentifier("create-custom-exercise-button")
                     }
                 }
@@ -156,11 +156,11 @@ struct ExercisePickerView: View {
     }
 
     private func createCustom() {
-        let muscle = customMuscle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let fields = WorkoutLogging.customExerciseFields(
+            name: customName, muscle: customMuscle) else { return }
         do {
             _ = try logger.createCustomExercise(
-                name: trimmedCustomName,
-                primaryMuscle: muscle.isEmpty ? "General" : muscle,
+                name: fields.name, primaryMuscle: fields.primaryMuscle,
                 to: workout, in: modelContext)
             onFinish()
         } catch {

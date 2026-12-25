@@ -291,6 +291,26 @@ public enum WorkoutLogging {
         return copy
     }
 
+    // MARK: - Form input
+
+    /// A typed weight or RIR; accepts a decimal comma. Nil when the
+    /// text is not a number.
+    public static func parseDecimal(_ text: String) -> Double? {
+        Double(text.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: ",", with: "."))
+    }
+
+    /// The custom-exercise form's values, trimmed, with a default
+    /// muscle. Nil while the name is blank.
+    public static func customExerciseFields(
+        name: String, muscle: String
+    ) -> (name: String, primaryMuscle: String)? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let muscle = muscle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+        return (name, muscle.isEmpty ? "General" : muscle)
+    }
+
     // MARK: - Display formatting
 
     /// `60` for whole kilograms, `62.5` otherwise (never `62.50`).
