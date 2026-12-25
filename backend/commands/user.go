@@ -1,8 +1,13 @@
 package commands
 
 import (
+	"bufio"
 	"context"
+	"errors"
+	"flag"
 	"fmt"
+	"io"
+	"os"
 	"strings"
 
 	laravel "go.laravel.com"
@@ -16,9 +21,13 @@ import (
 )
 
 // CreateUser creates Toro's single user. The name and email may be given
-// as arguments or prompted for; the password is always prompted for
-// hidden, never accepted as an argument.
-type CreateUser struct{}
+// as arguments or prompted for. The password is prompted for hidden, or
+// read from standard input with --password-stdin so scripts and agents
+// need no terminal. It is never accepted as an argument, which would
+// leave it in shell history and process listings.
+type CreateUser struct {
+	passwordStdin bool
+}
 
 func (*CreateUser) Name() string        { return "user:create" }
 func (*CreateUser) Description() string { return "Create Toro's single user" }
@@ -30,7 +39,11 @@ func (*CreateUser) Arguments() []laravel.Argument {
 	}
 }
 
-func (*CreateUser) Run(ctx context.Context, c *console.Console) error {
+func (u *CreateUser) Flags(flags *flag.FlagSet) {
+	flags.BoolVar(&u.passwordStdin, "password-stdin", false, "Read the password from the first line of standard input")
+}
+
+func (u *CreateUser) Run(ctx context.Context, c *console.Console) error {
 	if count, err := model.Query[models.User]().Count(ctx); err != nil {
 		return err
 	} else if count > 0 {
@@ -58,7 +71,7 @@ func (*CreateUser) Run(ctx context.Context, c *console.Console) error {
 		}
 	}
 
-	password, err := c.Secret(ctx, "What is the user's password?", console.Required())
+	password, err := u.password(ctx, c)
 	if err != nil {
 		return err
 	}
@@ -97,6 +110,21 @@ func (*CreateUser) Run(ctx context.Context, c *console.Console) error {
 	c.Successf("Created user %s <%s>.", user.Name, user.Email)
 
 	return nil
+}
+
+// password reads the first line of standard input under --password-stdin
+// and prompts for a hidden answer otherwise.
+func (u *CreateUser) password(ctx context.Context, c *console.Console) (string, error) {
+	if !u.passwordStdin {
+		return c.Secret(ctx, "What is the user's password?", console.Required())
+	}
+
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return "", fmt.Errorf("read the password from standard input: %w", err)
+	}
+
+	return strings.TrimRight(line, "\r\n"), nil
 }
 
 func arg(c *console.Console, i int) string {

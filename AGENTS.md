@@ -29,3 +29,7 @@ Follow those idioms (plain Go structs, `net/http`, explicit wiring in
 Before changing iOS tests or CI, read [docs/ios-testing.md](docs/ios-testing.md):
 which gates run on pull requests/`main` vs the nightly simulator shards,
 and the XCUITest synchronization rules (conditions over fixed sleeps).
+
+Run local iOS builds and UI tests only through `scripts/ios.sh`, never raw
+`xcodebuild`: it queues heavy work across worktrees so parallel agents do not
+overload the Mac or share a simulator.

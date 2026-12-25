@@ -2,9 +2,8 @@
 
 Fast feedback on every change, simulator evidence nightly. The
 split exists because a cold simulator boot on GitHub's macOS
-runners costs 5–7 minutes before the first test runs — a UI
-shard takes 4–12 minutes even when its tests pass in 1–3
-minutes. Nothing simulator-bound may gate a pull request or
+runners costs 5–7 minutes before the first test runs. All UI
+tests share one job so that setup is paid once per run. Nothing simulator-bound may gate a pull request or
 `main`.
 
 ## Which gate runs where
@@ -14,21 +13,26 @@ Defined in `.github/workflows/ios.yml`:
 | Event | Jobs |
 |---|---|
 | `pull_request` | `unit` (ToroKit) + `build` (compile-only, no simulator boot) |
-| `push` to `main` | `unit` only (~1 minute) |
+| `push` to `main` | `unit` only (~1 minute); skipped when a pull request already passed on the same tree |
 | `merge_group` | `unit` only (fast merge-queue gate) |
-| `schedule` (nightly) | `unit` + `ui` shards (tabs / runs / logger); skipped when the commit already had a full run |
-| `workflow_dispatch` | `unit` + `ui` shards — run manually to prove a UI fix before the nightly |
+| `schedule` (nightly) | `unit` + `ui` (one job); skipped when the commit already had a full run |
+| `workflow_dispatch` | `unit` + `ui` — run manually to prove a UI fix before the nightly |
 
 Rules that keep it fast:
 
 - Never add simulator steps to `pull_request` or `push`
   triggers, and never widen the `ui` job condition beyond
   `schedule` / `workflow_dispatch`.
+- The nightly gate compares git trees, so merging a branch that
+  already had a full run does not repeat it.
 - Branch pushes do not trigger runs; `pull_request` covers them.
 - Job time budgets are enforced in `ios.yml` (`unit` 120s,
-  `build` 300s). Raise one only with timings in the PR.
+  `build` 300s, `ui` 1800s). Raise one only with timings in the PR.
 - Workflows themselves are linted by `actionlint`
   (`.github/workflows/workflow-lint.yml`).
+- The PR `build` compiles arm64 only. The generic simulator
+  destination otherwise builds x86_64 too, doubling the compile
+  CPU for Intel simulators nobody here runs.
 
 ## Commands
 
@@ -36,36 +40,43 @@ Rules that keep it fast:
 # Unit tests: no simulator, the PR/main gate
 swift test --package-path ios/ToroKit
 
-# Compile-only build (what the PR `build` job runs)
-xcodegen generate --spec ios/project.yml
-xcodebuild build-for-testing \
-  -project ios/Toro.xcodeproj -scheme Toro \
-  -derivedDataPath DerivedData \
-  -destination 'generic/platform=iOS Simulator' \
-  COMPILATION_CACHE_ENABLE_CACHING=YES \
-  COMPILATION_CACHE_CAS_PATH="$HOME/Library/Caches/toro-xcode-cas" \
-  CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+# Compile the app and its tests
+scripts/ios.sh build
 
-# One UI test locally (pick an available iPhone on iOS 18+ first)
-xcrun simctl list devices available
-xcodebuild test \
-  -project ios/Toro.xcodeproj -scheme Toro \
-  -derivedDataPath DerivedData \
-  -destination 'id=<SIMULATOR_UDID>' \
-  -only-testing:ToroAppUITests/ToroAppUITests/testFeedbackSheetCapturesScreenshotAndSubmits \
-  CODE_SIGNING_ALLOWED=NO
+# One UI test, or several in one go
+scripts/ios.sh ui testFeedbackSheetCapturesScreenshotAndSubmits
+
+# Rerun without rebuilding, when no source changed
+scripts/ios.sh ui --no-build testFeedbackSheetCapturesScreenshotAndSubmits
+
+# Shut the test simulator down when you are done
+scripts/ios.sh stop
 ```
+
+### One heavy run at a time
+
+`scripts/ios.sh` queues builds and UI tests behind one lock per
+Mac, across all worktrees, and runs them on its own "Toro Tests"
+simulator. Without it, parallel agents pushed this 10-core Mac to
+a load average of 236 and terminated each other's app mid-test.
+
+- Do not call `xcodebuild` directly for local builds or tests.
+- "Queued behind …" means another worktree is running. Wait for
+  it; do not start a second copy or kill the first.
+- Never `simctl shutdown` or `erase` a simulator you did not boot.
+- `swift test` is short and needs no simulator, so it is not queued.
+  Prefer it, with `--filter`, while iterating.
 
 ## Xcode compilation cache
 
-The PR build and simulator shards persist Xcode’s content-addressable
+The PR build and simulator job persist Xcode’s content-addressable
 store (CAS). Each runner starts with fresh DerivedData. The cache key
 includes the runner OS, architecture, Xcode build and source hash.
 After a source change, Actions restores the latest compatible archive
 and Xcode checks the inputs of each compilation before reusing it.
 ToroKit’s separate SwiftPM unit job still caches its own `.build`.
 
-To check reuse locally, run the compile-only command twice with a new
+To check reuse locally, run the PR `build` job's `xcodebuild` command twice with a new
 `-derivedDataPath` each time and the same absolute CAS path. Look for
 `Cache hit` and `Cache miss` in the second build log. For CI comparisons,
 include cache restore and post-job save time in the job duration.
@@ -107,6 +118,12 @@ temporary checkout. The second edit reversed the order of the three
 configurations. CAS alone had the lowest elapsed time in both trials.
 The cold runs shared the machine’s OS caches and ran only once each.
 
+## Reclaiming disk
+
+Deleting a worktree leaves its Xcode DerivedData behind.
+`scripts/prune-derived-data.sh` lists the folders whose checkout is
+gone; add `--delete` to remove them.
+
 ## Synchronization rules (enforced in CI)
 
 The `unit` job greps `ios/ToroAppUITests/` and fails on fixed
@@ -147,8 +164,7 @@ lost its screenshot toggle on `main` (run 49315442644).
 - `ToroAppTests` (run session/recorder logic) compile in the
   PR `build-for-testing` step, but no CI job runs them. Move
   the logic to ToroKit or run them in the nightly workflow.
-- `testReadinessCheckinSaveAndEdit` is in no CI shard (the
-  tabs shard runs `testCapturesEachTab` and the feedback
-  test). Form-logic coverage belongs in ToroKit unit tests;
-  wire the UI test into a shard once it types via
+- `testReadinessCheckinSaveAndEdit` is not in the
+  `ui` job's `UI_TESTS` list. Form-logic coverage belongs in ToroKit unit tests;
+  add the UI test to the list once it types via
   `typesIntoField` like the logger test does.

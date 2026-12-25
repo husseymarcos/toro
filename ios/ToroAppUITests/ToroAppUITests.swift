@@ -520,9 +520,10 @@ final class ToroAppUITests: XCTestCase {
         settle()
         capture(app, named: "active-run")
 
+        // Green CI runs have needed up to 23 s here.
         let save = app.buttons["save-run-button"]
         XCTAssertTrue(
-            save.waitForExistence(timeout: 30),
+            save.waitForExistence(timeout: 60),
             "GPX run should finish and reach the RPE/shoe ask")
         settle()
         capture(app, named: "run-finish-ask")
