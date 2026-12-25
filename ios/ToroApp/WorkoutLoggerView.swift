@@ -944,9 +944,15 @@ private struct SetRowView: View {
             repsText = set.reps.map(String.init) ?? ""
             rirText = set.rir.map(WorkoutLogging.formatRIR) ?? ""
         }
-        .onChange(of: weightText) { _, newValue in commitWeight(newValue) }
-        .onChange(of: repsText) { _, newValue in commitReps(newValue) }
-        .onChange(of: rirText) { _, newValue in commitRIR(newValue) }
+        .onChange(of: weightText) { _, text in
+            perform { try logger.commitWeight(text, on: set, in: modelContext) }
+        }
+        .onChange(of: repsText) { _, text in
+            perform { try logger.commitReps(text, on: set, in: modelContext) }
+        }
+        .onChange(of: rirText) { _, text in
+            perform { try logger.commitRIR(text, on: set, in: modelContext) }
+        }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -961,9 +967,7 @@ private struct SetRowView: View {
     /// Weight the plate sheet starts from: the typed actual first,
     /// then the saved set weight, then previous performance.
     private var currentWeightKg: Double? {
-        let typed = weightText.trimmingCharacters(in: .whitespaces)
-        if let value = Double(typed.replacingOccurrences(of: ",", with: ".")),
-           value > 0 {
+        if let value = WorkoutLogging.parseDecimal(weightText), value > 0 {
             return value
         }
         return set.weightKg ?? previous?.weightKg
@@ -1037,43 +1041,6 @@ private struct SetRowView: View {
                 .accessibilityIdentifier(identifier)
         }
         .frame(maxWidth: .infinity)
-    }
-
-    // MARK: - Commits (parse tolerantly; invalid input stays uncommitted)
-
-    private func commitWeight(_ raw: String) {
-        let text = raw.trimmingCharacters(in: .whitespaces)
-        if text.isEmpty {
-            if set.weightKg != nil {
-                perform { try logger.setWeight(nil, on: set, in: modelContext) }
-            }
-        } else if let value = Double(text.replacingOccurrences(of: ",", with: ".")),
-                  value != set.weightKg {
-            perform { try logger.setWeight(value, on: set, in: modelContext) }
-        }
-    }
-
-    private func commitReps(_ raw: String) {
-        let text = raw.trimmingCharacters(in: .whitespaces)
-        if text.isEmpty {
-            if set.reps != nil {
-                perform { try logger.setReps(nil, on: set, in: modelContext) }
-            }
-        } else if let value = Int(text), value != set.reps {
-            perform { try logger.setReps(value, on: set, in: modelContext) }
-        }
-    }
-
-    private func commitRIR(_ raw: String) {
-        let text = raw.trimmingCharacters(in: .whitespaces)
-        if text.isEmpty {
-            if set.rir != nil {
-                perform { try logger.setRIR(nil, on: set, in: modelContext) }
-            }
-        } else if let value = Double(text.replacingOccurrences(of: ",", with: ".")),
-                  value != set.rir {
-            perform { try logger.setRIR(value, on: set, in: modelContext) }
-        }
     }
 
     private func perform(_ action: () throws -> Void) {
