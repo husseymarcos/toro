@@ -24,6 +24,8 @@ Rules that keep it fast:
 - Never add simulator steps to `pull_request` or `push`
   triggers, and never widen the `ui` job condition beyond
   `schedule` / `workflow_dispatch`.
+- The nightly gate compares git trees, so merging a branch that
+  already had a full run does not repeat it.
 - Branch pushes do not trigger runs; `pull_request` covers them.
 - Job time budgets are enforced in `ios.yml` (`unit` 120s,
   `build` 300s). Raise one only with timings in the PR.

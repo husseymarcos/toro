@@ -10,7 +10,7 @@ name: iOS
 # - schedule (nightly) + workflow_dispatch: the full UI suite,
 #   sharded across parallel jobs. This is where simulator tests
 #   belong; run them manually with workflow_dispatch when a fix
-#   needs proof before the nightly. The nightly skips a commit
+#   needs proof before the nightly. The nightly skips a tree
 #   that already had a full run, so a quiet repo stays quiet.
 # - merge_group: unit tests only, as the fast merge-queue gate.
 # - Branch pushes do not trigger a second run: pull_request alone
@@ -51,18 +51,25 @@ jobs:
     outputs:
       skip: ${{ steps.check.outputs.skip }}
     steps:
-      - name: Skip when this commit already had a full run
+      - name: Skip when this tree already had a full run
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           # A skipped nightly concludes "success" too, but only after
-          # an earlier full run on the same commit, so it is safe to count.
-          tested=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ios.yml/runs?head_sha=$GITHUB_SHA&status=completed&per_page=100" \
-            --jq '[.workflow_runs[]
-              | select(.event == "schedule" or .event == "workflow_dispatch")
-              | select(.conclusion == "success" or .conclusion == "failure")] | length')
-          echo "Earlier full runs of $GITHUB_SHA: $tested"
+          # an earlier full run on the same tree, so it is safe to count.
+          # Compare trees, not commits: merging a branch that was already
+          # proven with workflow_dispatch changes the SHA, not the code.
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          tested=0
+          for event in schedule workflow_dispatch; do
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ios.yml/runs?event=$event&status=completed&per_page=50" \
+              | jq --arg tree "$tree" '[.workflow_runs[]
+                | select(.head_commit.tree_id == $tree)
+                | select(.conclusion == "success" or .conclusion == "failure")] | length')
+            tested=$((tested + count))
+          done
+          echo "Earlier full runs of tree $tree: $tested"
           if [ "$tested" -gt 0 ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
