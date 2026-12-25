@@ -2,17 +2,27 @@ import SwiftData
 import SwiftUI
 import ToroKit
 
-/// Plan tab: the unified calendar of planned workouts. Planned
-/// runs (#44) list here in scheduled order and open the structured
-/// run viewer; the + button builds a new run.
+/// Plan tab: planned runs (#44) and lifts in scheduled order. A run
+/// opens the structured run viewer, a lift shows its exercises and
+/// can be started; the + button builds a new run.
 struct PlanTabView: View {
     @Query(sort: \Workout.scheduledDate) private var workouts: [Workout]
+    @Environment(\.modelContext) private var modelContext
+    @Environment(SyncEngine.self) private var syncEngine
     @State private var showingBuilder = false
+    @State private var logger = WorkoutLogger()
+    @State private var openedLift: OpenedLift?
+    /// Presented once the lift's sheet has closed.
+    @State private var liftToLog: OpenedLift?
+    @State private var loggedLift: OpenedLift?
+    @State private var errorMessage: String?
 
-    private var plannedRuns: [WorkoutDTO] {
+    /// A lift already started is on Today as "in progress", not here.
+    private var planned: [WorkoutDTO] {
         workouts
             .filter {
-                $0.discipline == .run && $0.status == .planned && $0.deletedAt == nil
+                ($0.discipline == .run || ($0.discipline == .lift && $0.startedAt == nil))
+                    && $0.status == .planned && $0.deletedAt == nil
             }
             .sorted {
                 ($0.scheduledDay ?? CalendarDay(year: 9999, month: 12, day: 31))
@@ -34,7 +44,7 @@ struct PlanTabView: View {
                             .foregroundStyle(Color.muted)
                     }
 
-                    if plannedRuns.isEmpty {
+                    if planned.isEmpty {
                         ToroEmptyState(
                             systemImage: "calendar",
                             title: "No workouts planned yet",
@@ -43,14 +53,11 @@ struct PlanTabView: View {
                     } else {
                         ToroCard {
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("Planned runs")
+                                Text("Coming up")
                                     .font(.toroHeading())
                                     .foregroundStyle(Color.fg)
-                                ForEach(plannedRuns, id: \.id) { run in
-                                    NavigationLink(value: run.id) {
-                                        PlannedRunRow(workout: run)
-                                    }
-                                    .buttonStyle(.plain)
+                                ForEach(planned, id: \.id) { workout in
+                                    row(workout)
                                 }
                             }
                         }
@@ -75,15 +82,68 @@ struct PlanTabView: View {
             .fullScreenCover(isPresented: $showingBuilder) {
                 RunBuilderView(existing: nil)
             }
+            .sheet(item: $openedLift, onDismiss: {
+                loggedLift = liftToLog
+                liftToLog = nil
+            }) { lift in
+                if let workout = workouts.first(where: { $0.id == lift.id }) {
+                    PlannedLiftSheet(workout: workout) { start(workout) }
+                }
+            }
+            .fullScreenCover(item: $loggedLift) { lift in
+                WorkoutLoggerView(workoutId: lift.id, logger: logger)
+            }
+            .alert("Could not start", isPresented: Binding(
+                get: { errorMessage != nil },
+                set: { if !$0 { errorMessage = nil } })
+            ) {
+                Button("OK", role: .cancel) { errorMessage = nil }
+            } message: {
+                Text(errorMessage ?? "")
+            }
+            .onAppear { logger.attach(syncEngine: syncEngine) }
         }
         .background(Color.canvas)
         .feedbackScreen("Plan")
     }
+
+    @ViewBuilder
+    private func row(_ workout: WorkoutDTO) -> some View {
+        Group {
+            if workout.discipline == .run {
+                NavigationLink(value: workout.id) { PlannedWorkoutRow(workout: workout) }
+            } else {
+                Button { openedLift = OpenedLift(id: workout.id) } label: {
+                    PlannedWorkoutRow(workout: workout)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("plan-workout-\(workout.id.uuidString)")
+    }
+
+    private func start(_ workout: Workout) {
+        do {
+            _ = try logger.startPlannedWorkout(workout, in: modelContext)
+            liftToLog = OpenedLift(id: workout.id)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        openedLift = nil
+    }
+}
+
+private struct OpenedLift: Identifiable {
+    let id: UUID
 }
 
 #Preview {
     // swiftlint:disable:next force_try
     PlanTabView()
+        .environment(SyncEngine(
+            container: try! ToroSchema.makeContainer(inMemory: true),
+            apiProvider: { nil }
+        ))
         .environment(FeedbackContext())
         .modelContainer(try! ToroSchema.makeContainer(inMemory: true))
         .environment(\.colorScheme, .dark)

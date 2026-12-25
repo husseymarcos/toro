@@ -134,7 +134,7 @@ struct RunBuilderView: View {
     init(existing: WorkoutDTO?) {
         self.existing = existing
         _builder = State(initialValue: existing.map { RunBuilder(workout: $0) }
-            ?? .newRun(scheduledDate: CalendarDay(date: Date())))
+            ?? .newRun(scheduledDate: ReadinessCheckinStore.today()))
     }
 
     var body: some View {
