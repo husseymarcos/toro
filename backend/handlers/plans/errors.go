@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/web"
 
 	"app/services/guardrails"
+	"app/services/planauthoring"
 	"app/services/trainingblocks"
 	workoutsvc "app/services/workouts"
 )
@@ -62,6 +63,11 @@ func fail(err error) *web.Response {
 	var validationErr *workoutsvc.ValidationError
 	if errors.As(err, &validationErr) {
 		return validationFailed(validationErr.Fields)
+	}
+
+	var authoringErr *planauthoring.ValidationError
+	if errors.As(err, &authoringErr) {
+		return validationFailed(authoringErr.Fields)
 	}
 
 	var guardrailErr *guardrails.Error
