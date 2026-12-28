@@ -382,7 +382,7 @@ private struct StepGoalSettingsView: View {
             set: { goalText = $0; goalError = nil })
     }
 
-    /// Saves the goal draft locally, enqueues it for sync, and
+    /// Commits the goal draft and its sync upsert atomically and
     /// kicks a push. Empty clears the goal; a non-positive or
     /// non-numeric entry is rejected inline and never saved.
     private func saveStepGoal() {
@@ -399,13 +399,12 @@ private struct StepGoalSettingsView: View {
         }
 
         do {
-            let saved = try StepGoalStore.save(goal: goal, in: modelContext)
+            _ = try StepGoalStore.saveAndSync(
+                goal: goal, in: modelContext, syncEngine: syncEngine)
             goalText = goal.map { "\($0)" }
             goalError = nil
-            try syncEngine.enqueue(saved)
-            Task { await syncEngine.syncNow() }
         } catch {
-            goalError = "Saved on this device. \(error.localizedDescription)"
+            goalError = "Could not save the step goal: \(error.localizedDescription)"
         }
     }
 }

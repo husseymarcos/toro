@@ -168,12 +168,12 @@ public enum StepBuckets {
     }
 
     /// Upserts buckets into local rows by their deterministic
-    /// id and saves the context. Only created/changed rows are
-    /// returned (as DTOs) so the caller enqueues exactly those
-    /// for sync — re-importing an unchanged hour is a local
-    /// no-op and never churns the outbox.
+    /// id WITHOUT saving. Only created/changed rows are returned
+    /// (as DTOs) so the caller stages exactly those for sync —
+    /// re-importing an unchanged hour is a local no-op and never
+    /// churns the outbox.
     @discardableResult
-    public static func persist(
+    public static func applyPersist(
         _ buckets: [HourlyStepBucket], in context: ModelContext, now: Date = Date()
     ) throws -> [StepBucketDTO] {
         let existing = try context.fetch(FetchDescriptor<StepBucket>())
@@ -206,8 +206,39 @@ public enum StepBuckets {
                 changed.append(row.dto)
             }
         }
+        return changed
+    }
+
+    /// Upserts buckets and saves the context, without syncing.
+    /// Local-only variant of `persistAndSync`.
+    @discardableResult
+    public static func persist(
+        _ buckets: [HourlyStepBucket], in context: ModelContext, now: Date = Date()
+    ) throws -> [StepBucketDTO] {
+        let changed = try applyPersist(buckets, in: context, now: now)
         try context.save()
         return changed
+    }
+
+    /// Atomically commits an upsert of changed buckets and their
+    /// sync writes in one save. Returns the changed DTOs; an
+    /// unchanged re-import stages nothing.
+    @discardableResult
+    @MainActor
+    public static func persistAndSync(
+        _ buckets: [HourlyStepBucket], in context: ModelContext,
+        syncEngine: SyncEngine, now: Date = Date(),
+        triggerSync: Bool = true
+    ) throws -> [StepBucketDTO] {
+        try syncEngine.commit(
+            in: context, triggerSync: triggerSync
+        ) { context, stager in
+            let changed = try applyPersist(buckets, in: context, now: now)
+            for dto in changed {
+                try stager.upsert(dto)
+            }
+            return changed
+        }
     }
 }
 
@@ -223,11 +254,11 @@ public enum StepGoalStore {
             .dailyStepGoal
     }
 
-    /// Saves `goal` (nil clears it) on the singleton row,
-    /// creating the row on first save, and saves the context.
-    /// The caller enqueues the returned DTO for sync.
+    /// Applies `goal` (nil clears it) on the singleton row,
+    /// creating the row on first save, WITHOUT saving. Returns
+    /// the row's DTO for the caller to stage.
     @discardableResult
-    public static func save(
+    public static func applySave(
         goal: Int?, in context: ModelContext, now: Date = Date()
     ) throws -> AppSettingsDTO {
         let singleton = AppSettingsDTO.singletonID
@@ -245,7 +276,65 @@ public enum StepGoalStore {
                 id: singleton, dailyStepGoal: goal, clientUpdatedAt: now)
             context.insert(row)
         }
-        try context.save()
         return row.dto
+    }
+
+    /// Saves `goal` (nil clears it) on the singleton row and
+    /// saves the context, without syncing. Local-only variant of
+    /// `saveAndSync`.
+    @discardableResult
+    public static func save(
+        goal: Int?, in context: ModelContext, now: Date = Date()
+    ) throws -> AppSettingsDTO {
+        let dto = try applySave(goal: goal, in: context, now: now)
+        try context.save()
+        return dto
+    }
+
+    /// Atomically commits the goal save and its upsert in one
+    /// save. Returns the saved DTO.
+    @discardableResult
+    @MainActor
+    public static func saveAndSync(
+        goal: Int?, in context: ModelContext, syncEngine: SyncEngine,
+        now: Date = Date(), triggerSync: Bool = true
+    ) throws -> AppSettingsDTO {
+        try syncEngine.commit(
+            in: context, triggerSync: triggerSync
+        ) { context, stager in
+            let dto = try applySave(goal: goal, in: context, now: now)
+            try stager.upsert(dto)
+            return dto
+        }
+    }
+}
+
+/// Re-imports the trailing eight days of steps from a Health
+/// store; only changed hours commit locally and queue for sync
+/// (one atomic save), then a sync runs. Callers check the Apple
+/// Health import toggle first. The app runs it on Today appear
+/// and repeats it when the steps card opens.
+public enum StepsImport {
+    @MainActor
+    public static func run(
+        in modelContext: ModelContext, syncEngine: SyncEngine,
+        store: any HealthKitSyncStore
+    ) async throws {
+        let timeZone = TimeZone.current
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        guard let start = calendar.date(
+            byAdding: .day, value: -7,
+            to: calendar.startOfDay(for: Date()))
+        else { return }
+        let imported = try await StepBuckets.importBuckets(
+            from: start, to: Date(),
+            store: store, enabled: true, timeZone: timeZone)
+        guard !imported.isEmpty else { return }
+        let changed = try StepBuckets.persistAndSync(
+            imported, in: modelContext, syncEngine: syncEngine,
+            triggerSync: false)
+        guard !changed.isEmpty else { return }
+        await syncEngine.syncNow()
     }
 }

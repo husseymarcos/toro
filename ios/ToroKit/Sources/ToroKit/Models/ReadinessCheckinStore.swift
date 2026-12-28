@@ -53,9 +53,8 @@ extension ReadinessCheckinValidationError: LocalizedError {
 /// check-in per day, and a new day's form defaults its bodyweight
 /// to the most recent logged value. Saving is a local upsert —
 /// creating the row or updating that day's existing row with a
-/// fresh `clientUpdatedAt` — so the caller can enqueue the row's
-/// DTO in the sync outbox and push later when connectivity
-/// returns (ADR-0001).
+/// fresh `clientUpdatedAt` — committed atomically with its outbox
+/// writes via `saveAndSync` (ADR-0001).
 public enum ReadinessCheckinStore {
     /// The device's local calendar day for `now`. Check-ins are
     /// keyed by the day the user lives in, not the UTC day
@@ -138,25 +137,36 @@ public enum ReadinessCheckinStore {
             in: try context.fetch(FetchDescriptor<ReadinessCheckin>()), before: day)
     }
 
-    /// Saves `input` as `day`'s one live check-in and persists the
-    /// context: updates the day's existing row in place (same
-    /// client UUID, fresh `clientUpdatedAt`) or inserts a new row.
-    /// Notes are trimmed; an empty note becomes nil. The caller
-    /// enqueues the returned row's DTO for sync.
+    /// The outcome of one check-in save: the day's surviving row
+    /// plus every same-day duplicate this save soft-deleted.
+    /// `saveAndSync` stages a soft delete per retired row before
+    /// the survivor's upsert (see `apply`).
+    public struct SaveResult {
+        public let checkin: ReadinessCheckin
+        public let retired: [ReadinessCheckin]
+    }
+
+    /// Applies `input` as `day`'s one live check-in in `context`
+    /// WITHOUT saving: updates the day's existing row in place
+    /// (same client UUID, fresh `clientUpdatedAt`) or inserts a
+    /// new row. Notes are trimmed; an empty note becomes nil.
+    /// `failedIDs` are the resource ids whose outbox entry is
+    /// dead-lettered (see `apply`'s winner rule).
     ///
     /// If duplicates for the day exist locally — an offline row
     /// created under a new client UUID alongside the server's row
     /// pulled later — all but the most recently written are
-    /// soft-deleted here, so the day ends with one live row. The
-    /// caller enqueues soft deletes for the retired rows before
-    /// the upsert: that frees the server's one-live-row-per-date
-    /// slot (or no-ops 404 for a row the server never saw) instead
-    /// of leaving a rejected duplicate to conflict on every save.
-    @discardableResult
-    public static func save(
+    /// soft-deleted here, so the day ends with one live row.
+    /// Syncing them (soft deletes queued before the upsert) frees
+    /// the server's one-live-row-per-date slot (or no-ops 404 for
+    /// a row the server never saw) instead of leaving a rejected
+    /// duplicate to conflict on every save; `saveAndSync` does
+    /// that staging in the same transaction.
+    public static func apply(
         _ input: ReadinessCheckinInput, for day: CalendarDay,
-        in context: ModelContext, now: Date = Date()
-    ) throws -> ReadinessCheckin {
+        in context: ModelContext, now: Date = Date(),
+        failedIDs: Set<UUID>
+    ) throws -> SaveResult {
         try validate(input)
 
         let trimmedNotes = input.notes?
@@ -171,20 +181,16 @@ public enum ReadinessCheckinStore {
         // without a failed entry, so the next save lands on the
         // server-known row instead of retrying the rejected one.
         let allRows = try context.fetch(FetchDescriptor<ReadinessCheckin>())
-        let failedIDs = Set(
-            (try context.fetch(FetchDescriptor<OutboxEntry>()))
-                .filter { $0.isFailed }.map(\.resourceId))
         let liveRows = allRows.filter { $0.deletedAt == nil && $0.day == day }
         let winner = liveCheckin(
             in: liveRows.filter { !failedIDs.contains($0.id) }, for: day)
             ?? liveCheckin(in: liveRows, for: day)
+        var retired: [ReadinessCheckin] = []
         if let winner {
-            let duplicates = try context.fetch(
-                FetchDescriptor<ReadinessCheckin>()
-            ).filter {
+            retired = allRows.filter {
                 $0.deletedAt == nil && $0.day == day && $0.id != winner.id
             }
-            for duplicate in duplicates {
+            for duplicate in retired {
                 duplicate.deletedAt = now
                 duplicate.clientUpdatedAt = now
             }
@@ -212,7 +218,51 @@ public enum ReadinessCheckinStore {
             )
             context.insert(row)
         }
+        return SaveResult(checkin: row, retired: retired)
+    }
+
+    /// Saves `input` as `day`'s one live check-in and persists the
+    /// context, without syncing. The app path is `saveAndSync`;
+    /// this local-only variant stays for previews and tests.
+    @discardableResult
+    public static func save(
+        _ input: ReadinessCheckinInput, for day: CalendarDay,
+        in context: ModelContext, now: Date = Date()
+    ) throws -> ReadinessCheckin {
+        let result = try apply(
+            input, for: day, in: context, now: now,
+            failedIDs: Set(
+                (try context.fetch(FetchDescriptor<OutboxEntry>()))
+                    .filter { $0.isFailed }.map(\.resourceId)))
         try context.save()
-        return row
+        return result.checkin
+    }
+
+    /// Atomically commits one check-in save and its sync writes:
+    /// retired duplicates' soft deletes stage first (freeing the
+    /// server's one-live-row-per-date slot), then the survivor's
+    /// upsert — local rows and outbox entries in ONE save, rolled
+    /// back together on any failure.
+    @discardableResult
+    @MainActor
+    public static func saveAndSync(
+        _ input: ReadinessCheckinInput, for day: CalendarDay,
+        in context: ModelContext, syncEngine: SyncEngine,
+        now: Date = Date(), triggerSync: Bool = true
+    ) throws -> ReadinessCheckin {
+        try syncEngine.commit(
+            in: context, triggerSync: triggerSync
+        ) { context, stager in
+            let result = try apply(
+                input, for: day, in: context, now: now,
+                failedIDs: try syncEngine.failedEntryResourceIDs(in: context))
+            for duplicate in result.retired {
+                stager.delete(
+                    ReadinessCheckinDTO.self, id: duplicate.id,
+                    clientUpdatedAt: duplicate.clientUpdatedAt)
+            }
+            try stager.upsert(result.checkin.dto)
+            return result.checkin
+        }
     }
 }

@@ -3,11 +3,13 @@ import Observation
 import SwiftData
 
 /// Mutable workout-logging operations for the active workout logger
-/// (#33). Every operation mutates the caller's `ModelContext`,
-/// saves it, then snapshots the workout DTO into the sync outbox —
-/// so a full workout can be logged in airplane mode and syncs later
-/// (ADR-0001), and killing the app mid-workout resumes the same
-/// on-disk rows. The rules themselves live in `WorkoutLogging`.
+/// (#33). Every operation commits through the atomic seam
+/// (`AtomicCommit`): the mutation and its outbox snapshot land in
+/// ONE save on the caller's `ModelContext`, rolled back together
+/// on failure — so a full workout can be logged in airplane mode
+/// and syncs later (ADR-0001), and killing the app mid-workout
+/// resumes the same on-disk rows. The rules themselves live in
+/// `WorkoutLogging`.
 ///
 /// Views pass their own context (the SwiftUI `@Environment` one) so
 /// `@Query` results stay the instances being mutated. The sync
@@ -74,15 +76,17 @@ public final class WorkoutLogger {
 
     // MARK: - Start
 
-    /// Starts a planned workout (sets `startedAt` once), saves, and
-    /// queues the workout for sync.
+    /// Starts a planned workout (sets `startedAt` once) and
+    /// commits it with its sync upsert in one save.
     public func startPlannedWorkout(
         _ workout: Workout, in context: ModelContext
     ) throws -> Workout {
-        let stamp = nextStamp()
-        workout.apply(dto: WorkoutLogging.startedWorkout(workout.dto, at: stamp))
-        try saveAndEnqueue(workout, in: context)
-        return workout
+        try commit(in: context) { _, stager in
+            let stamp = nextStamp()
+            workout.apply(dto: WorkoutLogging.startedWorkout(workout.dto, at: stamp))
+            try stager.upsert(workout.dto)
+            return workout
+        }
     }
 
     /// Creates and starts an empty lift workout (`startedAt` = now,
@@ -90,16 +94,18 @@ public final class WorkoutLogger {
     public func startEmptyWorkout(
         title: String = "New Workout", in context: ModelContext
     ) throws -> Workout {
-        let stamp = nextStamp()
-        let workout = Workout(
-            id: makeUUID(), discipline: .lift, title: title,
-            scheduledDate: CalendarDay(date: stamp).date,
-            status: .planned, startedAt: stamp,
-            clientUpdatedAt: stamp
-        )
-        context.insert(workout)
-        try saveAndEnqueue(workout, in: context)
-        return workout
+        try commit(in: context) { context, stager in
+            let stamp = nextStamp()
+            let workout = Workout(
+                id: makeUUID(), discipline: .lift, title: title,
+                scheduledDate: CalendarDay(date: stamp).date,
+                status: .planned, startedAt: stamp,
+                clientUpdatedAt: stamp
+            )
+            context.insert(workout)
+            try stager.upsert(workout.dto)
+            return workout
+        }
     }
 
     // MARK: - Exercises
@@ -111,7 +117,46 @@ public final class WorkoutLogger {
     public func addExercise(
         _ exercise: Exercise, to workout: Workout, in context: ModelContext
     ) throws -> WorkoutExercise {
-        let stamp = nextStamp()
+        try commit(in: context) { context, stager in
+            let stamp = nextStamp()
+            let workoutExercise = insertExerciseGraph(
+                exercise, to: workout, in: context, stamp: stamp)
+            try stager.upsert(workout.dto)
+            return workoutExercise
+        }
+    }
+
+    /// Creates a custom exercise locally (for workouts logged before
+    /// the library has synced) and adds it to the workout. The
+    /// exercise row, the workout graph, and both sync upserts
+    /// commit in ONE save, so a failure leaves no orphan exercise
+    /// queued without its workout (or vice versa).
+    public func createCustomExercise(
+        name: String, primaryMuscle: String, to workout: Workout,
+        in context: ModelContext
+    ) throws -> WorkoutExercise {
+        try commit(in: context) { context, stager in
+            let stamp = nextStamp()
+            let exercise = Exercise(
+                id: makeUUID(), name: name, primaryMuscle: primaryMuscle,
+                isCustom: true, clientUpdatedAt: stamp
+            )
+            context.insert(exercise)
+            let workoutExercise = insertExerciseGraph(
+                exercise, to: workout, in: context, stamp: stamp)
+            try stager.upsert(exercise.dto)
+            try stager.upsert(workout.dto)
+            return workoutExercise
+        }
+    }
+
+    /// Inserts the workout-exercise row and its seeded sets and
+    /// links them into `workout`, without saving. The caller
+    /// stages the sync writes and commits one save.
+    private func insertExerciseGraph(
+        _ exercise: Exercise, to workout: Workout,
+        in context: ModelContext, stamp: Date
+    ) -> WorkoutExercise {
         let orderIndex = (workout.workoutExercises ?? [])
             .map(\.orderIndex).max().map { $0 + 1 } ?? 0
         let workoutExercise = WorkoutExercise(
@@ -145,25 +190,7 @@ public final class WorkoutLogger {
         context.insert(workoutExercise)
         workout.workoutExercises = (workout.workoutExercises ?? []) + [workoutExercise]
         workout.clientUpdatedAt = stamp
-        try saveAndEnqueue(workout, in: context)
         return workoutExercise
-    }
-
-    /// Creates a custom exercise locally (for workouts logged before
-    /// the library has synced), queues it, and adds it to the workout.
-    public func createCustomExercise(
-        name: String, primaryMuscle: String, to workout: Workout,
-        in context: ModelContext
-    ) throws -> WorkoutExercise {
-        let stamp = nextStamp()
-        let exercise = Exercise(
-            id: makeUUID(), name: name, primaryMuscle: primaryMuscle,
-            isCustom: true, clientUpdatedAt: stamp
-        )
-        context.insert(exercise)
-        try context.save()
-        try syncEngine?.enqueue(exercise.dto)
-        return try addExercise(exercise, to: workout, in: context)
     }
 
     /// Removes an exercise (and its sets) from the workout and
@@ -172,31 +199,34 @@ public final class WorkoutLogger {
         _ workoutExercise: WorkoutExercise, in context: ModelContext
     ) throws {
         guard let workout = workoutExercise.workout else {
-            context.delete(workoutExercise)
-            try context.save()
+            try commit(in: context) { context, _ in
+                context.delete(workoutExercise)
+            }
             return
         }
-        let stamp = nextStamp()
-        let group = workoutExercise.supersetGroup
-        workout.workoutExercises =
-            (workout.workoutExercises ?? []).filter { $0 !== workoutExercise }
-        // A superset of one is no superset: clear the label when
-        // removing this exercise leaves a single live member (#34).
-        if let group {
-            let remaining = (workout.workoutExercises ?? [])
-                .filter { $0.supersetGroup == group && $0.deletedAt == nil }
-            if remaining.count == 1 {
-                remaining.first?.supersetGroup = nil
-                remaining.first?.clientUpdatedAt = stamp
+        try commit(in: context) { context, stager in
+            let stamp = nextStamp()
+            let group = workoutExercise.supersetGroup
+            workout.workoutExercises =
+                (workout.workoutExercises ?? []).filter { $0 !== workoutExercise }
+            // A superset of one is no superset: clear the label when
+            // removing this exercise leaves a single live member (#34).
+            if let group {
+                let remaining = (workout.workoutExercises ?? [])
+                    .filter { $0.supersetGroup == group && $0.deletedAt == nil }
+                if remaining.count == 1 {
+                    remaining.first?.supersetGroup = nil
+                    remaining.first?.clientUpdatedAt = stamp
+                }
             }
+            for (index, exercise) in orderedExercises(of: workout).enumerated() {
+                exercise.orderIndex = index
+                exercise.clientUpdatedAt = stamp
+            }
+            context.delete(workoutExercise)
+            workout.clientUpdatedAt = stamp
+            try stager.upsert(workout.dto)
         }
-        for (index, exercise) in orderedExercises(of: workout).enumerated() {
-            exercise.orderIndex = index
-            exercise.clientUpdatedAt = stamp
-        }
-        context.delete(workoutExercise)
-        workout.clientUpdatedAt = stamp
-        try saveAndEnqueue(workout, in: context)
     }
 
     // MARK: - Sets
@@ -206,50 +236,53 @@ public final class WorkoutLogger {
     public func addSet(
         to workoutExercise: WorkoutExercise, in context: ModelContext
     ) throws -> WorkoutSet {
-        let stamp = nextStamp()
-        let existing = orderedSets(of: workoutExercise)
-        let setIndex = (existing.map(\.setIndex).max() ?? -1) + 1
-        let previous = previousSets(
-            exerciseId: workoutExercise.exerciseId,
-            excludingWorkoutId: workoutExercise.workoutId, in: context
-        ).first { $0.setIndex == setIndex }
-        let set = WorkoutSet(
-            id: makeUUID(), workoutExerciseId: workoutExercise.id,
-            setIndex: setIndex,
-            setType: existing.last?.setType ?? .working,
-            weightKg: previous?.weightKg, reps: previous?.reps,
-            clientUpdatedAt: stamp
-        )
-        set.workoutExercise = workoutExercise
-        context.insert(set)
-        workoutExercise.workoutSets = (workoutExercise.workoutSets ?? []) + [set]
-        touch(workoutExercise, at: stamp)
-        try context.save()
-        if let workout = workoutExercise.workout {
-            try saveAndEnqueue(workout, in: context)
+        try commit(in: context) { context, stager in
+            let stamp = nextStamp()
+            let existing = orderedSets(of: workoutExercise)
+            let setIndex = (existing.map(\.setIndex).max() ?? -1) + 1
+            let previous = previousSets(
+                exerciseId: workoutExercise.exerciseId,
+                excludingWorkoutId: workoutExercise.workoutId, in: context
+            ).first { $0.setIndex == setIndex }
+            let set = WorkoutSet(
+                id: makeUUID(), workoutExerciseId: workoutExercise.id,
+                setIndex: setIndex,
+                setType: existing.last?.setType ?? .working,
+                weightKg: previous?.weightKg, reps: previous?.reps,
+                clientUpdatedAt: stamp
+            )
+            set.workoutExercise = workoutExercise
+            context.insert(set)
+            workoutExercise.workoutSets = (workoutExercise.workoutSets ?? []) + [set]
+            touch(workoutExercise, at: stamp)
+            if let workout = workoutExercise.workout {
+                try stager.upsert(workout.dto)
+            }
+            return set
         }
-        return set
     }
 
     /// Removes a set and reindexes the remaining sets contiguously.
     public func removeSet(_ set: WorkoutSet, in context: ModelContext) throws {
         guard let workoutExercise = set.workoutExercise else {
-            context.delete(set)
-            try context.save()
+            try commit(in: context) { context, _ in
+                context.delete(set)
+            }
             return
         }
-        let stamp = nextStamp()
-        workoutExercise.workoutSets =
-            (workoutExercise.workoutSets ?? []).filter { $0 !== set }
-        context.delete(set)
-        for (index, remaining) in orderedSets(of: workoutExercise).enumerated() {
-            remaining.setIndex = index
-            remaining.clientUpdatedAt = stamp
-        }
-        touch(workoutExercise, at: stamp)
-        try context.save()
-        if let workout = workoutExercise.workout {
-            try saveAndEnqueue(workout, in: context)
+        try commit(in: context) { context, stager in
+            let stamp = nextStamp()
+            workoutExercise.workoutSets =
+                (workoutExercise.workoutSets ?? []).filter { $0 !== set }
+            context.delete(set)
+            for (index, remaining) in orderedSets(of: workoutExercise).enumerated() {
+                remaining.setIndex = index
+                remaining.clientUpdatedAt = stamp
+            }
+            touch(workoutExercise, at: stamp)
+            if let workout = workoutExercise.workout {
+                try stager.upsert(workout.dto)
+            }
         }
     }
 
@@ -347,18 +380,10 @@ public final class WorkoutLogger {
         let trimmed = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalized = (trimmed?.isEmpty == true) ? nil : trimmed
         guard normalized != workout.notes else { return }
-        workout.notes = normalized
-        workout.clientUpdatedAt = nextStamp()
-        do {
-            if let syncEngine {
-                try syncEngine.enqueueAll(
-                    [try OutboxWrite.upsert(workout.dto)], in: context)
-            }
-            try context.save()
-            syncEngine?.refreshPendingCount()
-        } catch {
-            context.rollback()
-            throw error
+        try commit(in: context) { _, stager in
+            workout.notes = normalized
+            workout.clientUpdatedAt = nextStamp()
+            try stager.upsert(workout.dto)
         }
     }
 
@@ -380,19 +405,20 @@ public final class WorkoutLogger {
             .contains { $0.deletedAt == nil && $0.completedAt != nil }
         guard replacement.deletedAt == nil, !hasCompletedSet,
               replacement.id != workoutExercise.exerciseId else { return }
-        let stamp = nextStamp()
-        workoutExercise.exerciseId = replacement.id
-        for set in (workoutExercise.workoutSets ?? [])
-            .filter({ $0.deletedAt == nil }) {
-            set.weightKg = nil
-            set.reps = nil
-            set.rir = nil
-            set.clientUpdatedAt = stamp
-        }
-        touch(workoutExercise, at: stamp)
-        try context.save()
-        if let workout = workoutExercise.workout {
-            try syncEngine?.enqueue(workout.dto)
+        try commit(in: context) { _, stager in
+            let stamp = nextStamp()
+            workoutExercise.exerciseId = replacement.id
+            for set in (workoutExercise.workoutSets ?? [])
+                .filter({ $0.deletedAt == nil }) {
+                set.weightKg = nil
+                set.reps = nil
+                set.rir = nil
+                set.clientUpdatedAt = stamp
+            }
+            touch(workoutExercise, at: stamp)
+            if let workout = workoutExercise.workout {
+                try stager.upsert(workout.dto)
+            }
         }
     }
 
@@ -417,26 +443,28 @@ public final class WorkoutLogger {
             [first.supersetGroup, second.supersetGroup].compactMap { $0 })
         let label = WorkoutLogging.nextSupersetGroupLabel(
             in: ordered.map { $0.dto })
-        let stamp = nextStamp()
-        first.supersetGroup = label
-        second.supersetGroup = label
-        // Moving an exercise out of its old group can leave that
-        // group with one member; clear the label instead of
-        // syncing a superset of one (#34).
-        for previousGroup in previousGroups where previousGroup != label {
-            let remaining = ordered.filter {
-                $0.supersetGroup == previousGroup && $0.deletedAt == nil
-            }
-            if remaining.count < 2 {
-                for member in remaining {
-                    member.supersetGroup = nil
-                    member.clientUpdatedAt = stamp
+        try commit(in: context) { _, stager in
+            let stamp = nextStamp()
+            first.supersetGroup = label
+            second.supersetGroup = label
+            // Moving an exercise out of its old group can leave that
+            // group with one member; clear the label instead of
+            // syncing a superset of one (#34).
+            for previousGroup in previousGroups where previousGroup != label {
+                let remaining = ordered.filter {
+                    $0.supersetGroup == previousGroup && $0.deletedAt == nil
+                }
+                if remaining.count < 2 {
+                    for member in remaining {
+                        member.supersetGroup = nil
+                        member.clientUpdatedAt = stamp
+                    }
                 }
             }
+            touch(first, at: stamp)
+            touch(second, at: stamp)
+            try stager.upsert(workout.dto)
         }
-        touch(first, at: stamp)
-        touch(second, at: stamp)
-        try saveAndEnqueue(workout, in: context)
     }
 
     /// Removes every member of an exercise's superset group from
@@ -446,14 +474,16 @@ public final class WorkoutLogger {
     ) throws {
         guard let group = workoutExercise.supersetGroup,
               let workout = workoutExercise.workout else { return }
-        let stamp = nextStamp()
-        for member in (workout.workoutExercises ?? [])
-            .filter({ $0.supersetGroup == group }) {
-            member.supersetGroup = nil
-            member.clientUpdatedAt = stamp
+        try commit(in: context) { _, stager in
+            let stamp = nextStamp()
+            for member in (workout.workoutExercises ?? [])
+                .filter({ $0.supersetGroup == group }) {
+                member.supersetGroup = nil
+                member.clientUpdatedAt = stamp
+            }
+            workout.clientUpdatedAt = stamp
+            try stager.upsert(workout.dto)
         }
-        workout.clientUpdatedAt = stamp
-        try saveAndEnqueue(workout, in: context)
     }
 
     // MARK: - Finish / discard
@@ -463,25 +493,28 @@ public final class WorkoutLogger {
     public func finishWorkout(
         _ workout: Workout, in context: ModelContext
     ) throws -> Workout {
-        let stamp = nextStamp()
-        workout.apply(dto: WorkoutLogging.finishedWorkout(workout.dto, at: stamp))
-        try saveAndEnqueue(workout, in: context)
-        return workout
+        try commit(in: context) { _, stager in
+            let stamp = nextStamp()
+            workout.apply(dto: WorkoutLogging.finishedWorkout(workout.dto, at: stamp))
+            try stager.upsert(workout.dto)
+            return workout
+        }
     }
 
     /// Discards an active workout: soft-deletes the local row (the
     /// sync model keeps tombstones; hard deletes never cross the API)
     /// and queues the delete so the server row, if it ever synced,
-    /// is removed too.
+    /// is removed too — row and queued delete commit together.
     public func discardWorkout(
         _ workout: Workout, in context: ModelContext
     ) throws {
-        let stamp = nextStamp()
-        workout.deletedAt = stamp
-        workout.clientUpdatedAt = stamp
-        try context.save()
-        try syncEngine?.enqueueDelete(
-            WorkoutDTO.self, id: workout.id, clientUpdatedAt: stamp)
+        try commit(in: context) { _, stager in
+            let stamp = nextStamp()
+            workout.deletedAt = stamp
+            workout.clientUpdatedAt = stamp
+            stager.delete(
+                WorkoutDTO.self, id: workout.id, clientUpdatedAt: stamp)
+        }
     }
 
     // MARK: - Internals
@@ -506,23 +539,30 @@ public final class WorkoutLogger {
         workoutExercise.workout?.clientUpdatedAt = stamp
     }
 
+    /// Commits one logger mutation and its staged writes in a
+    /// single save on `context` (local-only when no engine is
+    /// attached). Never triggers an immediate sync: loggers sync
+    /// on foreground/connectivity like before.
+    private func commit<Value>(
+        in context: ModelContext,
+        _ work: (ModelContext, inout OutboxStager) throws -> Value
+    ) throws -> Value {
+        try AtomicCommit.run(syncEngine: syncEngine, in: context, work)
+    }
+
     private func persist(
         _ set: WorkoutSet, in context: ModelContext, stamp: Date? = nil
     ) throws {
-        let stamp = stamp ?? nextStamp()
-        set.clientUpdatedAt = stamp
-        if let workoutExercise = set.workoutExercise {
-            touch(workoutExercise, at: stamp)
+        try commit(in: context) { _, stager in
+            let stamp = stamp ?? nextStamp()
+            set.clientUpdatedAt = stamp
+            if let workoutExercise = set.workoutExercise {
+                touch(workoutExercise, at: stamp)
+            }
+            if let workoutExercise = set.workoutExercise,
+               let workout = workoutExercise.workout {
+                try stager.upsert(workout.dto)
+            }
         }
-        try context.save()
-        if let workoutExercise = set.workoutExercise,
-           let workout = workoutExercise.workout {
-            try syncEngine?.enqueue(workout.dto)
-        }
-    }
-
-    private func saveAndEnqueue(_ workout: Workout, in context: ModelContext) throws {
-        try context.save()
-        try syncEngine?.enqueue(workout.dto)
     }
 }

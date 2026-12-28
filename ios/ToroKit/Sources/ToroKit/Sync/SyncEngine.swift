@@ -54,9 +54,11 @@ public struct OutboxWrite: Sendable {
 
 /// Offline outbox sync engine (issue #29, ADR-0001).
 ///
-/// Local mutations are snapshotted into the SwiftData-backed outbox
-/// via `enqueue(_:)` / `enqueueDelete(_:id:clientUpdatedAt:)` and
-/// survive app termination. `syncNow()` replays pending entries in
+/// Local mutations are committed — row plus outbox snapshot in
+/// one transaction — via `commit(in:triggerSync:_:)` (`AtomicCommit`),
+/// or snapshotted directly via `enqueue(_:)` /
+/// `enqueueDelete(_:id:clientUpdatedAt:)`, and survive app
+/// termination. `syncNow()` replays pending entries in
 /// enqueue order as idempotent PUT upserts (soft deletes as DELETEs)
 /// with exponential backoff between retries, uploads any pending
 /// feedback screenshots now that their items have landed, then pulls
@@ -158,11 +160,12 @@ public final class SyncEngine {
         refreshPendingCount()
     }
 
-    /// Stages several writes in `context` without saving: the
-    /// caller commits rows and outbox entries together with one
-    /// save, so the pair lands atomically or not at all. Call
-    /// `refreshPendingCount()` after that save.
-    public func enqueueAll(_ writes: [OutboxWrite], in context: ModelContext) throws {
+    /// Stages several writes in `context` without saving.
+    /// Internal: feature code commits through
+    /// `commit(in:triggerSync:_:)` (see `AtomicCommit`), which
+    /// stages writes via this method in the same transaction as
+    /// the caller's mutation and owns save/rollback/refresh.
+    func enqueueAll(_ writes: [OutboxWrite], in context: ModelContext) throws {
         var nextSequence = try nextSequence(in: context)
         for write in writes {
             try applyEntry(

@@ -6,10 +6,11 @@ import ToroKit
 /// soreness, energy and bodyweight in a few taps. With no
 /// check-in today it shows the quick inputs (bodyweight
 /// pre-filled with the last logged value); once saved it
-/// collapses to a summary that can be edited. Saving writes the
-/// local `ReadinessCheckin` row first, then enqueues it in the
-/// outbox (`SyncEngine.enqueue`), so it works in airplane mode
-/// and syncs when connectivity returns (ADR-0001).
+/// collapses to a summary that can be edited. Saving commits
+/// the local `ReadinessCheckin` row and its outbox writes
+/// atomically (`ReadinessCheckinStore.saveAndSync`), so it works
+/// in airplane mode and syncs when connectivity returns
+/// (ADR-0001).
 struct ReadinessCheckinCard: View {
     /// Runs after a save lands locally and in the outbox.
     var onSaved: () -> Void = {}
@@ -437,11 +438,12 @@ struct ReadinessCheckinCard: View {
         notesText = checkin.notes ?? ""
     }
 
-    /// Saves locally first, then enqueues for sync and kicks an
-    /// immediate push attempt (a no-op while offline; the outbox
-    /// entry waits and syncs later). A failed enqueue keeps the
-    /// form open with the local save intact, so saving again
-    /// retries the same row — the day's one check-in, updated.
+    /// Commits the check-in and its outbox writes atomically
+    /// (retired duplicates' deletes, then the survivor's upsert)
+    /// and kicks an immediate push attempt (a no-op while
+    /// offline; the entries wait and sync later). A failed commit
+    /// keeps the form open with nothing saved, so saving again
+    /// retries the same day's one check-in.
     private func save() {
         // Never save a stale draft into a new day: if the local
         // day moved on since the draft loaded, reload today's
@@ -459,39 +461,18 @@ struct ReadinessCheckinCard: View {
             notes: notesText
         )
 
-        // Same-day duplicates this save will retire (captured
-        // before saving soft-deletes them locally): their soft
-        // deletes enqueue first, freeing the server's
-        // one-row-per-date slot before the surviving upsert.
-        let duplicateIDs = checkins
-            .filter { $0.deletedAt == nil && $0.day == today }
-            .map(\.id)
-
-        let saved: ReadinessCheckin
         do {
-            saved = try ReadinessCheckinStore.save(
-                input, for: today, in: modelContext)
+            _ = try ReadinessCheckinStore.saveAndSync(
+                input, for: today, in: modelContext,
+                syncEngine: syncEngine)
         } catch {
             errorMessage = (error as? ReadinessCheckinValidationError)?.message
                 ?? error.localizedDescription
             return
         }
 
-        do {
-            for duplicateID in duplicateIDs where duplicateID != saved.id {
-                try syncEngine.enqueueDelete(
-                    ReadinessCheckinDTO.self, id: duplicateID,
-                    clientUpdatedAt: saved.clientUpdatedAt)
-            }
-            try syncEngine.enqueue(saved.dto)
-        } catch {
-            errorMessage = "Saved on this device. \(error.localizedDescription)"
-            return
-        }
-
         isEditing = false
         onSaved()
-        Task { await syncEngine.syncNow() }
     }
 
     private static func formatKg(_ value: Double) -> String {

@@ -11,7 +11,7 @@ edit the generated project by hand — edit `project.yml` and regenerate.
 |---|---|
 | `project.yml` | XcodeGen project definition (targets, schemes, settings) |
 | `Config.xcconfig` | Bundle identifiers (placeholder defaults, see below) |
-| `ToroApp/` | App target: `@main` (forced dark, SwiftData container + server settings store), the four-tab shell (`ContentView`, `Tabs/`), Obsidian Ember components (`Components/`), the Today trail (`DayTrailView`; stop order and state live in ToroKit's `DayTrail`), the Settings list and its pages, including the server connection (`ConnectionView`, #28), GPS recorder controls hosted in Today (#41), the daily readiness check-in opened from the trail (#30; one check-in per day via `ReadinessCheckinStore` in ToroKit, saved locally then enqueued in the outbox), assets, entitlements (Info.plist is generated from `project.yml`). Design tokens are referenced in place from `design/generated/ToroTokens.swift` — never copy or hand-edit them here |
+| `ToroApp/` | App target: `@main` (forced dark, SwiftData container + server settings store), the four-tab shell (`ContentView`, `Tabs/`), Obsidian Ember components (`Components/`), the Today trail (`DayTrailView`; stop order and state live in ToroKit's `DayTrail`), the Settings list and its pages, including the server connection (`ConnectionView`, #28), GPS recorder controls hosted in Today (#41), the daily readiness check-in opened from the trail (#30; one check-in per day via `ReadinessCheckinStore` in ToroKit, committed atomically with its outbox writes), assets, entitlements (Info.plist is generated from `project.yml`). Design tokens are referenced in place from `design/generated/ToroTokens.swift` — never copy or hand-edit them here |
 | `ToroWidgets/` | Widget/Live Activity extension (placeholder widget for now) |
 | `ToroKit/` | Shared Swift package for pure logic; tests run without a simulator |
 | `ToroAppTests/` | Hosted unit tests for the app target |
@@ -48,10 +48,14 @@ and exercise the client through a `URLProtocol` stub.
 
 `Sync/` also holds the sync loop that drives that client:
 
-- `@Observable SyncEngine` — `enqueue(_:)` snapshots a DTO into the
-  SwiftData-backed outbox (so writes survive app termination);
-  `enqueueDelete(_:id:clientUpdatedAt:)` queues soft deletes.
-  Re-enqueueing a row coalesces into its existing entry.
+- `@Observable SyncEngine` — local writes commit through
+  `commit(in:triggerSync:_:)` (`AtomicCommit`): the mutation and
+  its outbox snapshot land in one SwiftData save (rolled back
+  together on failure), `pendingCount` refreshes inside the
+  commit, and a sync can trigger right after. `enqueue(_:)` /
+  `enqueueDelete(_:id:clientUpdatedAt:)` snapshot writes outside
+  a commit (tests, reconciliation). Re-enqueueing a row
+  coalesces into its existing entry.
 - `syncNow()` replays entries in enqueue order as idempotent PUT
   upserts with exponential backoff (`SyncBackoff`), then pulls
   per-resource deltas with `updated_since` cursors (`SyncCursor`)

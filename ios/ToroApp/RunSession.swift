@@ -233,51 +233,53 @@ final class RunSession<B: RunActivityBackend>: ObservableObject {
             throw RunSessionError.emptyRecording
         }
         let staging = ModelContext(context.container)
-        let existingTelemetry = try staging.fetch(FetchDescriptor<EnduranceTelemetry>(
-            predicate: #Predicate { $0.workoutId == workoutID }
-        )).first
-        let pair = RunCompletion.make(
-            prior: priorWorkout, workoutID: workoutID, recorded: recordedRun,
-            rpe: rpe, shoeId: shoeId,
-            telemetryID: existingTelemetry?.id ?? UUID(), now: now,
-            avgHr: avgHr
-        )
-        let writes = [
-            try OutboxWrite.upsert(pair.workout),
-            try OutboxWrite.upsert(pair.telemetry),
-        ]
+        let pair = try sync.commit(in: staging) { staging, stager in
+            let existingTelemetry = try staging.fetch(
+                FetchDescriptor<EnduranceTelemetry>(
+                    predicate: #Predicate { $0.workoutId == workoutID }
+                )).first
+            let pair = RunCompletion.make(
+                prior: priorWorkout, workoutID: workoutID,
+                recorded: recordedRun,
+                rpe: rpe, shoeId: shoeId,
+                telemetryID: existingTelemetry?.id ?? UUID(), now: now,
+                avgHr: avgHr
+            )
 
-        if let stored = try staging.fetch(FetchDescriptor<Workout>(
-            predicate: #Predicate { $0.id == workoutID }
-        )).first {
-            stored.apply(dto: pair.workout)
-        } else {
-            let workout = Workout(dto: pair.workout)
-            staging.insert(workout)
-            for step in workout.enduranceSteps ?? [] { staging.insert(step) }
+            if let stored = try staging.fetch(FetchDescriptor<Workout>(
+                predicate: #Predicate { $0.id == workoutID }
+            )).first {
+                stored.apply(dto: pair.workout)
+            } else {
+                let workout = Workout(dto: pair.workout)
+                staging.insert(workout)
+                for step in workout.enduranceSteps ?? [] {
+                    staging.insert(step)
+                }
+            }
+            let storedWorkout = try staging.fetch(FetchDescriptor<Workout>(
+                predicate: #Predicate { $0.id == workoutID }
+            )).first
+            // Per-step actuals live only on the local telemetry row
+            // (#46): the synced DTO has no field for them, and the
+            // review screen reads them back offline from these rows.
+            let stepActuals = RunReview.stepActuals(
+                steps: steps, recorded: recordedRun)
+            if let existingTelemetry {
+                existingTelemetry.apply(dto: pair.telemetry)
+                existingTelemetry.stepActuals = stepActuals
+            } else {
+                let telemetry = EnduranceTelemetry(dto: pair.telemetry)
+                telemetry.workout = storedWorkout
+                storedWorkout?.telemetry = telemetry
+                telemetry.stepActuals = stepActuals
+                staging.insert(telemetry)
+            }
+            try stager.upsert(pair.workout)
+            try stager.upsert(pair.telemetry)
+            return pair
         }
-        let storedWorkout = try staging.fetch(FetchDescriptor<Workout>(
-            predicate: #Predicate { $0.id == workoutID }
-        )).first
-        // Per-step actuals live only on the local telemetry row
-        // (#46): the synced DTO has no field for them, and the
-        // review screen reads them back offline from these rows.
-        let stepActuals = RunReview.stepActuals(
-            steps: steps, recorded: recordedRun)
-        if let existingTelemetry {
-            existingTelemetry.apply(dto: pair.telemetry)
-            existingTelemetry.stepActuals = stepActuals
-        } else {
-            let telemetry = EnduranceTelemetry(dto: pair.telemetry)
-            telemetry.workout = storedWorkout
-            storedWorkout?.telemetry = telemetry
-            telemetry.stepActuals = stepActuals
-            staging.insert(telemetry)
-        }
-        try sync.enqueueAll(writes, in: staging)
-        try staging.save()
         completionPersisted = true
-        sync.refreshPendingCount()
         phase = .saved
         return pair
     }
