@@ -12,6 +12,7 @@ import (
 
 	"app/models"
 	"app/services/guardrails"
+	"app/services/syncstore"
 )
 
 // ErrNotReschedulable means the workout cannot be moved: only
@@ -38,7 +39,7 @@ func (s *Service) Reschedule(ctx context.Context, id uuid.UUID, newDate date.Dat
 	if clientUpdatedAt.IsZero() {
 		clientUpdatedAt = date.Now(ctx)
 	}
-	clientUpdatedAt = normalizeTime(ctx, clientUpdatedAt)
+	clientUpdatedAt = syncstore.NormalizeTime(ctx, clientUpdatedAt)
 
 	var warnings []guardrails.Violation
 

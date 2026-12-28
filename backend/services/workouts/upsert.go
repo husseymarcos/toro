@@ -15,6 +15,7 @@ import (
 
 	"app/models"
 	"app/services/guardrails"
+	"app/services/syncstore"
 )
 
 // UpsertWorkout creates the workout aggregate or reconciles it
@@ -216,7 +217,7 @@ func collectAffectedWorkouts(ctx context.Context, in WorkoutInput) ([]uuid.UUID,
 // reconcileWorkout applies one aggregate write inside the caller's
 // transaction and reports whether the workout row was created, the workouts that own applied children before or after the write (destination included), and whether anything applied.
 func (s *Service) reconcileWorkout(ctx context.Context, in WorkoutInput) (bool, []uuid.UUID, bool, error) {
-	now := normalizeTime(ctx, date.Now(ctx))
+	now := syncstore.NormalizeTime(ctx, date.Now(ctx))
 
 	// Lock every affected workout (destination plus each named
 	// child's current owner) in shared order before any child
@@ -927,25 +928,25 @@ func applyLeg(ctx context.Context, in LegInput, stored models.BrickLeg, exists b
 }
 
 func tombstoneExerciseRow(ctx context.Context, row *models.WorkoutExercise, mutation, now time.Time) error {
-	row.ClientUpdatedAt, row.DeletedAt = tombstoneState(row.DeletedAt, mutation, now)
+	row.ClientUpdatedAt, row.DeletedAt = syncstore.TombstoneState(row.DeletedAt, mutation, now)
 
 	return model.Save(ctx, row)
 }
 
 func tombstoneSetRow(ctx context.Context, row *models.WorkoutSet, mutation, now time.Time) error {
-	row.ClientUpdatedAt, row.DeletedAt = tombstoneState(row.DeletedAt, mutation, now)
+	row.ClientUpdatedAt, row.DeletedAt = syncstore.TombstoneState(row.DeletedAt, mutation, now)
 
 	return model.Save(ctx, row)
 }
 
 func tombstoneStepRow(ctx context.Context, row *models.EnduranceStep, mutation, now time.Time) error {
-	row.ClientUpdatedAt, row.DeletedAt = tombstoneState(row.DeletedAt, mutation, now)
+	row.ClientUpdatedAt, row.DeletedAt = syncstore.TombstoneState(row.DeletedAt, mutation, now)
 
 	return model.Save(ctx, row)
 }
 
 func tombstoneLegRow(ctx context.Context, row *models.BrickLeg, mutation, now time.Time) error {
-	row.ClientUpdatedAt, row.DeletedAt = tombstoneState(row.DeletedAt, mutation, now)
+	row.ClientUpdatedAt, row.DeletedAt = syncstore.TombstoneState(row.DeletedAt, mutation, now)
 
 	return model.Save(ctx, row)
 }
@@ -968,16 +969,13 @@ func (s *Service) DeleteWorkout(ctx context.Context, id uuid.UUID, clientUpdated
 			return err
 		}
 
-		mutation := normalizeTime(ctx, date.Now(ctx))
-		if clientUpdatedAt != nil {
-			mutation = normalizeTime(ctx, *clientUpdatedAt)
-		}
+		mutation := syncstore.EffectiveTime(ctx, clientUpdatedAt)
 		if !mutation.After(existing.ClientUpdatedAt) {
 			return nil
 		}
 
-		now := normalizeTime(ctx, date.Now(ctx))
-		existing.ClientUpdatedAt, existing.DeletedAt = tombstoneState(existing.DeletedAt, mutation, now)
+		now := syncstore.NormalizeTime(ctx, date.Now(ctx))
+		existing.ClientUpdatedAt, existing.DeletedAt = syncstore.TombstoneState(existing.DeletedAt, mutation, now)
 
 		return model.Save(ctx, &existing)
 	})

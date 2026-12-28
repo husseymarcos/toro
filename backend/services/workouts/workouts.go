@@ -24,6 +24,7 @@ import (
 
 	"app/models"
 	"app/services/guardrails"
+	"app/services/syncstore"
 )
 
 // ErrNotFound means no row exists with the given id.
@@ -229,71 +230,39 @@ func loadWorkoutChildren(ctx context.Context, row *models.Workout) error {
 var errConcurrentInsert = errors.New("workouts: concurrent insert won the row")
 
 func lockWorkout(ctx context.Context, id uuid.UUID) (models.Workout, error) {
-	return model.Query[models.Workout]().
-		WhereEq("id", id).
-		LockForUpdate().
-		First(ctx)
+	return syncstore.Lock[models.Workout](ctx, id)
 }
 
 func lockExercise(ctx context.Context, id uuid.UUID) (models.WorkoutExercise, error) {
-	return model.Query[models.WorkoutExercise]().
-		WhereEq("id", id).
-		LockForUpdate().
-		First(ctx)
+	return syncstore.Lock[models.WorkoutExercise](ctx, id)
 }
 
 func lockSet(ctx context.Context, id uuid.UUID) (models.WorkoutSet, error) {
-	return model.Query[models.WorkoutSet]().
-		WhereEq("id", id).
-		LockForUpdate().
-		First(ctx)
+	return syncstore.Lock[models.WorkoutSet](ctx, id)
 }
 
 func lockStep(ctx context.Context, id uuid.UUID) (models.EnduranceStep, error) {
-	return model.Query[models.EnduranceStep]().
-		WhereEq("id", id).
-		LockForUpdate().
-		First(ctx)
+	return syncstore.Lock[models.EnduranceStep](ctx, id)
 }
 
 func lockLeg(ctx context.Context, id uuid.UUID) (models.BrickLeg, error) {
-	return model.Query[models.BrickLeg]().
-		WhereEq("id", id).
-		LockForUpdate().
-		First(ctx)
-}
-
-// normalizeTime truncates t to the connection's timestamp precision,
-// so a replayed client_updated_at compares equal to its stored form.
-func normalizeTime(ctx context.Context, t time.Time) time.Time {
-	return t.Truncate(db.From(ctx).TimePrecision())
+	return syncstore.Lock[models.BrickLeg](ctx, id)
 }
 
 func normalizeWorkoutInput(ctx context.Context, in *WorkoutInput) {
-	in.ClientUpdatedAt = normalizeTime(ctx, in.ClientUpdatedAt)
+	in.ClientUpdatedAt = syncstore.NormalizeTime(ctx, in.ClientUpdatedAt)
 	for i := range in.Exercises {
-		in.Exercises[i].ClientUpdatedAt = normalizeTime(ctx, in.Exercises[i].ClientUpdatedAt)
+		in.Exercises[i].ClientUpdatedAt = syncstore.NormalizeTime(ctx, in.Exercises[i].ClientUpdatedAt)
 		for j := range in.Exercises[i].Sets {
-			in.Exercises[i].Sets[j].ClientUpdatedAt = normalizeTime(ctx, in.Exercises[i].Sets[j].ClientUpdatedAt)
+			in.Exercises[i].Sets[j].ClientUpdatedAt = syncstore.NormalizeTime(ctx, in.Exercises[i].Sets[j].ClientUpdatedAt)
 		}
 	}
 	for i := range in.Steps {
-		in.Steps[i].ClientUpdatedAt = normalizeTime(ctx, in.Steps[i].ClientUpdatedAt)
+		in.Steps[i].ClientUpdatedAt = syncstore.NormalizeTime(ctx, in.Steps[i].ClientUpdatedAt)
 	}
 	for i := range in.Legs {
-		in.Legs[i].ClientUpdatedAt = normalizeTime(ctx, in.Legs[i].ClientUpdatedAt)
+		in.Legs[i].ClientUpdatedAt = syncstore.NormalizeTime(ctx, in.Legs[i].ClientUpdatedAt)
 	}
-}
-
-// tombstoneState computes the (client_updated_at, deleted_at) pair
-// for a winning soft delete: the mutation time always advances the
-// client write time, and deleted_at is set only on the first delete.
-func tombstoneState(deletedAt *time.Time, mutation, now time.Time) (time.Time, *time.Time) {
-	if deletedAt != nil {
-		return mutation, deletedAt
-	}
-
-	return mutation, &now
 }
 
 // bumpWorkout advances a workout's server updated_at without
@@ -303,7 +272,7 @@ func tombstoneState(deletedAt *time.Time, mutation, now time.Time) (time.Time, *
 // not an error.
 func bumpWorkout(ctx context.Context, id uuid.UUID) error {
 	_, err := model.Query[models.Workout]().WhereEq("id", id).
-		Update(ctx, db.Values{"updated_at": normalizeTime(ctx, date.Now(ctx))})
+		Update(ctx, db.Values{"updated_at": syncstore.NormalizeTime(ctx, date.Now(ctx))})
 
 	return err
 }

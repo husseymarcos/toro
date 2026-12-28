@@ -12,12 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"go.laravel.com/date"
 	"go.laravel.com/db"
-	"go.laravel.com/model"
 	"uuid"
 
 	"app/models"
+	"app/services/syncstore"
 )
 
 // ErrNotFound means no exercise exists with the given id.
@@ -171,16 +170,7 @@ func profileEquipment(profile models.GymProfile) []string {
 // Get returns the exercise with the given id, including a
 // soft-deleted row, so clients can reconcile local state.
 func (s *Service) Get(ctx context.Context, id uuid.UUID) (models.Exercise, error) {
-	row, err := models.FindWithTrashed[models.Exercise](ctx, id)
-	if err != nil {
-		if db.IsNotFound(err) {
-			return models.Exercise{}, ErrNotFound
-		}
-
-		return models.Exercise{}, err
-	}
-
-	return row, nil
+	return syncstore.Get[models.Exercise](ctx, id, ErrNotFound)
 }
 
 // Upsert creates the exercise or replaces it in full. A write whose
@@ -189,78 +179,27 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (models.Exercise, error
 // (replaying a request is a no-op). Against a tombstone, a strictly
 // newer write restores the row. The boolean reports creation.
 func (s *Service) Upsert(ctx context.Context, in Input) (models.Exercise, bool, error) {
-	in.ClientUpdatedAt = normalizeTime(ctx, in.ClientUpdatedAt)
-
-	var (
-		row     models.Exercise
-		created bool
-	)
-
-	for attempt := 0; ; attempt++ {
-		created = false
-		err := db.Transaction(ctx, func(ctx context.Context) error {
-			existing, err := lockExercise(ctx, in.ID)
-			if err != nil {
-				if !db.IsNotFound(err) {
-					return err
-				}
-
-				row = models.Exercise{
-					ID:               in.ID,
-					Name:             in.Name,
-					PrimaryMuscle:    in.PrimaryMuscle,
-					SecondaryMuscles: stringListJSON(in.SecondaryMuscles),
-					Equipment:        in.Equipment,
-					CueNotes:         in.CueNotes,
-					VideoURL:         in.VideoURL,
-					IsCustom:         in.IsCustom,
-					ClientUpdatedAt:  in.ClientUpdatedAt,
-				}
-				if err := model.Create(ctx, &row); err != nil {
-					if db.IsUniqueViolation(err) && attempt == 0 {
-						return errConcurrentInsert
-					}
-
-					return err
-				}
-
-				created = true
-
-				return nil
-			}
-
-			if !in.ClientUpdatedAt.After(existing.ClientUpdatedAt) {
-				row = existing
-
-				return nil
-			}
-
-			existing.Name = in.Name
-			existing.PrimaryMuscle = in.PrimaryMuscle
-			existing.SecondaryMuscles = stringListJSON(in.SecondaryMuscles)
-			existing.Equipment = in.Equipment
-			existing.CueNotes = in.CueNotes
-			existing.VideoURL = in.VideoURL
-			existing.IsCustom = in.IsCustom
-			existing.ClientUpdatedAt = in.ClientUpdatedAt
-			existing.DeletedAt = nil
-			if err := model.Save(ctx, &existing); err != nil {
-				return err
-			}
-
-			row = existing
-
-			return nil
-		})
-		if errors.Is(err, errConcurrentInsert) {
-			continue
-		}
-		if err != nil {
-			return models.Exercise{}, false, err
-		}
-
-		return row, created, nil
+	candidate := &models.Exercise{
+		ID:               in.ID,
+		Name:             in.Name,
+		PrimaryMuscle:    in.PrimaryMuscle,
+		SecondaryMuscles: stringListJSON(in.SecondaryMuscles),
+		Equipment:        in.Equipment,
+		CueNotes:         in.CueNotes,
+		VideoURL:         in.VideoURL,
+		IsCustom:         in.IsCustom,
+		ClientUpdatedAt:  in.ClientUpdatedAt,
 	}
+
+	return syncstore.Upsert(ctx, candidate, func(existing, candidate *models.Exercise) {
+		existing.Name = candidate.Name
+		existing.PrimaryMuscle = candidate.PrimaryMuscle
+		existing.SecondaryMuscles = candidate.SecondaryMuscles
+		existing.Equipment = candidate.Equipment
+		existing.CueNotes = candidate.CueNotes
+		existing.VideoURL = candidate.VideoURL
+		existing.IsCustom = candidate.IsCustom
+	}, syncstore.UpsertOptions[models.Exercise]{})
 }
 
 // SoftDelete tombstones the exercise with the given id. The delete
@@ -270,62 +209,7 @@ func (s *Service) Upsert(ctx context.Context, in Input) (models.Exercise, bool, 
 // the original deleted_at while advancing client_updated_at, so an
 // intervening write cannot restore the row.
 func (s *Service) SoftDelete(ctx context.Context, id uuid.UUID, clientUpdatedAt *time.Time) (models.Exercise, error) {
-	var row models.Exercise
-
-	err := db.Transaction(ctx, func(ctx context.Context) error {
-		existing, err := lockExercise(ctx, id)
-		if err != nil {
-			if db.IsNotFound(err) {
-				return ErrNotFound
-			}
-
-			return err
-		}
-
-		effective := normalizeTime(ctx, date.Now(ctx))
-		if clientUpdatedAt != nil {
-			effective = normalizeTime(ctx, *clientUpdatedAt)
-		}
-		if !effective.After(existing.ClientUpdatedAt) {
-			row = existing
-
-			return nil
-		}
-
-		existing.ClientUpdatedAt = effective
-		if existing.DeletedAt == nil {
-			now := normalizeTime(ctx, date.Now(ctx))
-			existing.DeletedAt = &now
-		}
-		if err := model.Save(ctx, &existing); err != nil {
-			return err
-		}
-
-		row = existing
-
-		return nil
-	})
-	if err != nil {
-		return models.Exercise{}, err
-	}
-
-	return row, nil
-}
-
-// errConcurrentInsert marks a lost insert race in Upsert: another
-// transaction created the row first, so the attempt rolls back and
-// retries once against the winner.
-var errConcurrentInsert = errors.New("exercises: concurrent insert won the row")
-
-// lockExercise reads an exercise for mutation inside a transaction,
-// holding a row lock until that transaction ends, so the
-// last-write-wins check and the write that follows it are
-// serialized. Soft-deleted rows are included.
-func lockExercise(ctx context.Context, id uuid.UUID) (models.Exercise, error) {
-	return model.Query[models.Exercise]().
-		WhereEq("id", id).
-		LockForUpdate().
-		First(ctx)
+	return syncstore.SoftDelete[models.Exercise, *models.Exercise](ctx, id, clientUpdatedAt, ErrNotFound)
 }
 
 // stringListJSON wraps a string list for a JSON column. A nil list
@@ -336,12 +220,4 @@ func stringListJSON(v []string) *db.JSON[[]string] {
 	}
 
 	return &db.JSON[[]string]{V: v}
-}
-
-// normalizeTime truncates t to the connection's timestamp precision.
-// Bound timestamps are truncated on the way to the database, so an
-// untruncated incoming client_updated_at would otherwise compare
-// newer than its own stored form on every replay.
-func normalizeTime(ctx context.Context, t time.Time) time.Time {
-	return t.Truncate(db.From(ctx).TimePrecision())
 }

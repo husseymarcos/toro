@@ -11,12 +11,11 @@ import (
 	"errors"
 	"time"
 
-	"go.laravel.com/date"
 	"go.laravel.com/db"
-	"go.laravel.com/model"
 	"uuid"
 
 	"app/models"
+	"app/services/syncstore"
 )
 
 // ErrNotFound means no gym profile exists with the given id.
@@ -45,35 +44,13 @@ type Input struct {
 // that instant, soft-deleted rows included. Without it, it is a
 // full pull, tombstones included.
 func (s *Service) List(ctx context.Context, updatedSince *time.Time) ([]models.GymProfile, error) {
-	q := models.QueryWithTrashed[models.GymProfile]()
-	if updatedSince != nil {
-		q = q.WhereGe("updated_at", *updatedSince)
-	}
-
-	rows, err := q.OrderBy("updated_at").OrderBy("id").Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if rows == nil {
-		rows = []models.GymProfile{}
-	}
-
-	return rows, nil
+	return syncstore.List[models.GymProfile](ctx, updatedSince)
 }
 
 // Get returns the gym profile with the given id, including a
 // soft-deleted row, so clients can reconcile local state.
 func (s *Service) Get(ctx context.Context, id uuid.UUID) (models.GymProfile, error) {
-	row, err := models.FindWithTrashed[models.GymProfile](ctx, id)
-	if err != nil {
-		if db.IsNotFound(err) {
-			return models.GymProfile{}, ErrNotFound
-		}
-
-		return models.GymProfile{}, err
-	}
-
-	return row, nil
+	return syncstore.Get[models.GymProfile](ctx, id, ErrNotFound)
 }
 
 // Upsert creates the gym profile or replaces it in full. A write
@@ -82,68 +59,17 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (models.GymProfile, err
 // (replaying a request is a no-op). Against a tombstone, a strictly
 // newer write restores the row. The boolean reports creation.
 func (s *Service) Upsert(ctx context.Context, in Input) (models.GymProfile, bool, error) {
-	in.ClientUpdatedAt = normalizeTime(ctx, in.ClientUpdatedAt)
-
-	var (
-		row     models.GymProfile
-		created bool
-	)
-
-	for attempt := 0; ; attempt++ {
-		created = false
-		err := db.Transaction(ctx, func(ctx context.Context) error {
-			existing, err := lockProfile(ctx, in.ID)
-			if err != nil {
-				if !db.IsNotFound(err) {
-					return err
-				}
-
-				row = models.GymProfile{
-					ID:              in.ID,
-					Name:            in.Name,
-					Equipment:       stringListJSON(in.Equipment),
-					ClientUpdatedAt: in.ClientUpdatedAt,
-				}
-				if err := model.Create(ctx, &row); err != nil {
-					if db.IsUniqueViolation(err) && attempt == 0 {
-						return errConcurrentInsert
-					}
-
-					return err
-				}
-
-				created = true
-
-				return nil
-			}
-
-			if !in.ClientUpdatedAt.After(existing.ClientUpdatedAt) {
-				row = existing
-
-				return nil
-			}
-
-			existing.Name = in.Name
-			existing.Equipment = stringListJSON(in.Equipment)
-			existing.ClientUpdatedAt = in.ClientUpdatedAt
-			existing.DeletedAt = nil
-			if err := model.Save(ctx, &existing); err != nil {
-				return err
-			}
-
-			row = existing
-
-			return nil
-		})
-		if errors.Is(err, errConcurrentInsert) {
-			continue
-		}
-		if err != nil {
-			return models.GymProfile{}, false, err
-		}
-
-		return row, created, nil
+	candidate := &models.GymProfile{
+		ID:              in.ID,
+		Name:            in.Name,
+		Equipment:       stringListJSON(in.Equipment),
+		ClientUpdatedAt: in.ClientUpdatedAt,
 	}
+
+	return syncstore.Upsert(ctx, candidate, func(existing, candidate *models.GymProfile) {
+		existing.Name = candidate.Name
+		existing.Equipment = candidate.Equipment
+	}, syncstore.UpsertOptions[models.GymProfile]{})
 }
 
 // SoftDelete tombstones the gym profile with the given id. The
@@ -153,62 +79,7 @@ func (s *Service) Upsert(ctx context.Context, in Input) (models.GymProfile, bool
 // tombstone keeps the original deleted_at while advancing
 // client_updated_at, so an intervening write cannot restore the row.
 func (s *Service) SoftDelete(ctx context.Context, id uuid.UUID, clientUpdatedAt *time.Time) (models.GymProfile, error) {
-	var row models.GymProfile
-
-	err := db.Transaction(ctx, func(ctx context.Context) error {
-		existing, err := lockProfile(ctx, id)
-		if err != nil {
-			if db.IsNotFound(err) {
-				return ErrNotFound
-			}
-
-			return err
-		}
-
-		effective := normalizeTime(ctx, date.Now(ctx))
-		if clientUpdatedAt != nil {
-			effective = normalizeTime(ctx, *clientUpdatedAt)
-		}
-		if !effective.After(existing.ClientUpdatedAt) {
-			row = existing
-
-			return nil
-		}
-
-		existing.ClientUpdatedAt = effective
-		if existing.DeletedAt == nil {
-			now := normalizeTime(ctx, date.Now(ctx))
-			existing.DeletedAt = &now
-		}
-		if err := model.Save(ctx, &existing); err != nil {
-			return err
-		}
-
-		row = existing
-
-		return nil
-	})
-	if err != nil {
-		return models.GymProfile{}, err
-	}
-
-	return row, nil
-}
-
-// errConcurrentInsert marks a lost insert race in Upsert: another
-// transaction created the row first, so the attempt rolls back and
-// retries once against the winner.
-var errConcurrentInsert = errors.New("gymprofiles: concurrent insert won the row")
-
-// lockProfile reads a gym profile for mutation inside a
-// transaction, holding a row lock until that transaction ends, so
-// the last-write-wins check and the write that follows it are
-// serialized. Soft-deleted rows are included.
-func lockProfile(ctx context.Context, id uuid.UUID) (models.GymProfile, error) {
-	return model.Query[models.GymProfile]().
-		WhereEq("id", id).
-		LockForUpdate().
-		First(ctx)
+	return syncstore.SoftDelete[models.GymProfile, *models.GymProfile](ctx, id, clientUpdatedAt, ErrNotFound)
 }
 
 // stringListJSON wraps a string list for a JSON column. A nil list
@@ -219,12 +90,4 @@ func stringListJSON(v []string) *db.JSON[[]string] {
 	}
 
 	return &db.JSON[[]string]{V: v}
-}
-
-// normalizeTime truncates t to the connection's timestamp precision.
-// Bound timestamps are truncated on the way to the database, so an
-// untruncated incoming client_updated_at would otherwise compare
-// newer than its own stored form on every replay.
-func normalizeTime(ctx context.Context, t time.Time) time.Time {
-	return t.Truncate(db.From(ctx).TimePrecision())
 }
