@@ -38,9 +38,7 @@ struct ActiveRunView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(SyncEngine.self) private var syncEngine
-    @Environment(HealthKitHealthStore.self) private var healthKitStore
-    @AppStorage("health.exportEnabled") private var healthExportEnabled = false
-    @AppStorage("health.importEnabled") private var healthImportEnabled = false
+    @Environment(AppleHealth.self) private var appleHealth
     @Query(sort: \Shoe.name) private var shoes: [Shoe]
     @StateObject private var session: RunSession<ActivityKitRunActivityBackend>
     @AppStorage("voiceCuesEnabled") private var voiceCuesEnabled = true
@@ -380,15 +378,13 @@ struct ActiveRunView: View {
     private func saveRun() async {
         defer { isSaving = false }
         do {
-            var heartRateSamples: [HealthTimedValue] = []
             var avgHr: Double?
-            if healthImportEnabled, let recorded = session.recordedRun {
-                heartRateSamples = (try? await HealthKitSync.heartRateSamples(
-                    from: recorded.startedAt, to: recorded.endedAt,
-                    store: healthKitStore, enabled: true)) ?? []
-                avgHr = HealthKitSync.average(
-                    heartRateSamples,
-                    from: recorded.startedAt, to: recorded.endedAt)
+            if let recorded = session.recordedRun,
+               let imported = try? await appleHealth.averageHeartRate(
+                   from: recorded.startedAt, to: recorded.endedAt) {
+                // Gated by the module's import toggle; a failed
+                // fetch saves without HR.
+                avgHr = imported
             }
             let pair = try session.save(
                 rpe: rpe, shoeId: shoeId, context: modelContext,
@@ -399,18 +395,15 @@ struct ActiveRunView: View {
             // strand the export when the runner leaves, and the
             // export must not delay the push). Both are awaited
             // here under the single-flight save guard.
-            let export = healthExportEnabled
-                ? HealthKitSync.makeExport(
+            // The module gates on its export toggle and shapes
+            // the export itself.
+            let exportTask = Task {
+                try? await appleHealth.export(
                     workout: pair.workout, telemetry: pair.telemetry,
                     recorded: session.recordedRun)
-                : nil
-            let exportTask = export.map { pending in
-                Task { _ = try? await HealthKitSync.export(
-                    pending, store: healthKitStore,
-                    enabled: healthExportEnabled) }
             }
             await syncEngine.syncNow()
-            await exportTask?.value
+            await exportTask.value
         } catch {
             saveError = error.localizedDescription
         }
@@ -419,7 +412,7 @@ struct ActiveRunView: View {
 
 #Preview {
     ActiveRunView(workout: nil)
-        .environment(HealthKitHealthStore())
+        .environment(AppleHealth(store: HealthKitHealthStore()))
         .environment(SyncEngine(
             container: try! ToroSchema.makeContainer(inMemory: true),
             apiProvider: { nil }

@@ -13,8 +13,7 @@ struct StepsCard: View {
     @Query private var settings: [AppSettings]
     @Environment(\.modelContext) private var modelContext
     @Environment(SyncEngine.self) private var syncEngine
-    @Environment(HealthKitHealthStore.self) private var healthKitStore
-    @AppStorage("health.importEnabled") private var healthImportEnabled = false
+    @Environment(AppleHealth.self) private var appleHealth
     @State private var importFailed = false
 
     private var today: CalendarDay { ReadinessCheckinStore.today() }
@@ -80,7 +79,7 @@ struct StepsCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 if liveBuckets.isEmpty {
-                    Text(healthImportEnabled
+                    Text(appleHealth.importEnabled
                         ? "No steps synced from Apple Health yet."
                         : "Turn on “Import from Apple Health” in Settings to see steps here.")
                         .font(.toroCaption())
@@ -116,7 +115,7 @@ struct StepsCard: View {
             }
         }
         .accessibilityIdentifier("steps-card")
-        .task(id: healthImportEnabled) {
+        .task(id: appleHealth.importEnabled) {
             await importSteps()
         }
     }
@@ -150,10 +149,11 @@ struct StepsCard: View {
     }
 
     private func importSteps() async {
-        guard healthImportEnabled else { return }
         do {
-            try await StepsImport.run(
-                in: modelContext, syncEngine: syncEngine, store: healthKitStore)
+            // Gated by the module's import toggle; changed hours
+            // persist and enqueue inside it.
+            try await appleHealth.importSteps(
+                in: modelContext, syncEngine: syncEngine)
             importFailed = false
         } catch {
             importFailed = true
@@ -163,7 +163,7 @@ struct StepsCard: View {
 
 #Preview {
     StepsCard()
-        .environment(HealthKitHealthStore())
+        .environment(AppleHealth(store: HealthKitHealthStore()))
         .environment(SyncEngine(
             container: try! ToroSchema.makeContainer(inMemory: true),
             apiProvider: { nil }
