@@ -11,10 +11,8 @@ import ToroKit
 /// reasoning as `ExercisePickerView`).
 struct ExerciseSwapView: View {
     var workoutExercise: WorkoutExercise
-    var logger: WorkoutLogger
+    var session: WorkoutSession
     var onFinish: () -> Void
-
-    @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\Exercise.name)])
     private var exercises: [Exercise]
     @Query(sort: [SortDescriptor(\GymProfile.name)])
@@ -137,8 +135,7 @@ struct ExerciseSwapView: View {
 
     private func swap(to exercise: Exercise) {
         do {
-            try logger.swapExercise(
-                workoutExercise, to: exercise, in: modelContext)
+            try session.swapExercise(workoutExercise, to: exercise)
             onFinish()
         } catch {
             errorMessage = error.localizedDescription
@@ -158,7 +155,9 @@ struct ExerciseSwapView: View {
     try! context.save() // swiftlint:disable:this force_try
     let slot = try! logger.addExercise(bench, to: workout, in: context) // swiftlint:disable:this force_try
 
-    return ExerciseSwapView(workoutExercise: slot, logger: logger, onFinish: {})
+    let session = WorkoutSession.makeActive(workoutId: workout.id, logger: logger)
+    session.configure(modelContext: context)
+    return ExerciseSwapView(workoutExercise: slot, session: session, onFinish: {})
         .environment(\.colorScheme, .dark)
         .modelContainer(container)
 }

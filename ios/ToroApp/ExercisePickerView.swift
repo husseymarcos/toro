@@ -8,12 +8,10 @@ import ToroKit
 /// else, so it works before the library has ever synced).
 struct ExercisePickerView: View {
     var workout: Workout
-    var logger: WorkoutLogger
+    var session: WorkoutSession
     /// Pops back to the logger (the picker is pushed, not sheeted —
     /// nested sheet-in-cover presentation proved unreliable in CI).
     var onFinish: () -> Void
-
-    @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\Exercise.name)])
     private var exercises: [Exercise]
     @State private var query = ""
@@ -236,7 +234,7 @@ struct ExercisePickerView: View {
 
     private func add(_ exercise: Exercise) {
         do {
-            _ = try logger.addExercise(exercise, to: workout, in: modelContext)
+            _ = try session.addExercise(exercise, to: workout)
             onFinish()
         } catch {
             errorMessage = error.localizedDescription
@@ -247,9 +245,9 @@ struct ExercisePickerView: View {
         guard let fields = WorkoutLogging.customExerciseFields(
             name: customName, muscle: customMuscle) else { return }
         do {
-            _ = try logger.createCustomExercise(
+            _ = try session.createCustomExercise(
                 name: fields.name, primaryMuscle: fields.primaryMuscle,
-                to: workout, in: modelContext)
+                to: workout)
             onFinish()
         } catch {
             errorMessage = error.localizedDescription
@@ -267,7 +265,9 @@ struct ExercisePickerView: View {
         isCustom: false, clientUpdatedAt: .now))
     try! context.save() // swiftlint:disable:this force_try
 
-    return ExercisePickerView(workout: workout, logger: logger, onFinish: {})
+    let session = WorkoutSession.makeActive(workoutId: workout.id, logger: logger)
+    session.configure(modelContext: context)
+    return ExercisePickerView(workout: workout, session: session, onFinish: {})
         .environment(\.colorScheme, .dark)
         .modelContainer(container)
 }
