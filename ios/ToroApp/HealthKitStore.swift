@@ -1,16 +1,17 @@
 import CoreLocation
 import HealthKit
-import Observation
 import ToroKit
 
 /// The real `HKHealthStore` backing of `HealthKitSyncStore`
 /// (#63). The sync rules and their stub live in ToroKit; this
 /// adapter only translates units, predicates, and the workout
-/// builder dance. Authorization is requested from Settings when
+/// builder dance. It holds no state of its own: the observable
+/// Apple Health module (`AppleHealth` in ToroKit) owns the
+/// toggles and authorization and is what views inject, backed
+/// by this store in production. Authorization is requested when
 /// the user turns a Health toggle on — never as a side effect of
 /// finishing a workout or opening the readiness card.
 @MainActor
-@Observable
 final class HealthKitHealthStore: HealthKitSyncStore {
     @ObservationIgnored
     private let healthStore = HKHealthStore()

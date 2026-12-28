@@ -16,6 +16,7 @@ final class StubHealthKitSyncStore: HealthKitSyncStore, @unchecked Sendable {
     private var heartRateQueries: [(from: Date, to: Date)] = []
     private var stepQueries: [(from: Date, to: Date)] = []
     private var distanceQueries: [(from: Date, to: Date)] = []
+    private var authorizationRequests: [HealthAuthorizationRequest] = []
 
     var available = true
     var bodyweightKgResult: Double?
@@ -56,7 +57,15 @@ final class StubHealthKitSyncStore: HealthKitSyncStore, @unchecked Sendable {
         return heartRateQueries.count
     }
 
-    func requestAuthorization(_ request: HealthAuthorizationRequest) async throws {}
+    var recordedAuthorizationRequests: [HealthAuthorizationRequest] {
+        lock.lock()
+        defer { lock.unlock() }
+        return authorizationRequests
+    }
+
+    func requestAuthorization(_ request: HealthAuthorizationRequest) async throws {
+        lock.withLock { authorizationRequests.append(request) }
+    }
 
     func savedWorkoutExists(toroWorkoutID: UUID) async throws -> Bool {
         lock.withLock {

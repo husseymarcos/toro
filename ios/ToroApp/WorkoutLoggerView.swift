@@ -14,8 +14,7 @@ struct WorkoutLoggerView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-    @Environment(HealthKitHealthStore.self) private var healthKitStore
-    @AppStorage("health.exportEnabled") private var healthExportEnabled = false
+    @Environment(AppleHealth.self) private var appleHealth
     @Query private var workouts: [Workout]
     @Query private var allWorkouts: [Workout]
     @Query(sort: \Exercise.name) private var exercises: [Exercise]
@@ -743,14 +742,11 @@ struct WorkoutLoggerView: View {
             // the already-saved workout: it runs after the local
             // save, never blocks the finish (the summary shows at
             // once), and its failures (no grant, Health
-            // unavailable) stay silent here.
-            if let export = HealthKitSync.makeExport(
-                workout: finished.dto, telemetry: nil) {
-                Task {
-                    _ = try? await HealthKitSync.export(
-                        export, store: healthKitStore,
-                        enabled: healthExportEnabled)
-                }
+            // unavailable) stay silent here. The module gates on
+            // its export toggle and skips non-exportable workouts.
+            Task {
+                _ = try? await appleHealth.export(
+                    workout: finished.dto, telemetry: nil)
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -1184,7 +1180,7 @@ private struct RestTimerBar: View {
     return WorkoutLoggerView(workoutId: workout.id, logger: logger)
         .environment(FeedbackContext())
         .environment(SyncEngine(container: container, apiProvider: { nil }))
-        .environment(HealthKitHealthStore())
+        .environment(AppleHealth(store: HealthKitHealthStore()))
         .environment(\.colorScheme, .dark)
         .modelContainer(container)
 }

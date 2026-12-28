@@ -15,10 +15,9 @@ struct ReadinessCheckinCard: View {
     var onSaved: () -> Void = {}
 
     @Environment(SyncEngine.self) private var syncEngine
-    @Environment(HealthKitHealthStore.self) private var healthKitStore
+    @Environment(AppleHealth.self) private var appleHealth
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage("health.importEnabled") private var healthImportEnabled = false
     @Query(sort: \ReadinessCheckin.date, order: .reverse)
     private var checkins: [ReadinessCheckin]
 
@@ -409,12 +408,12 @@ struct ReadinessCheckinCard: View {
     /// check-in's edit draft. Best-effort: no grant or no samples
     /// simply leaves the usual defaults in place.
     private func importHealthDefaults() async {
-        guard healthImportEnabled, todaysCheckin == nil,
+        guard appleHealth.importEnabled, todaysCheckin == nil,
               draftDay == today
         else { return }
         let day = today
-        guard let defaults = try? await HealthKitSync.readinessDefaults(
-            for: day, store: healthKitStore, enabled: true)
+        guard let defaults = try? await appleHealth.readinessDefaults(
+            for: day)
         else { return }
         guard draftDay == day, todaysCheckin == nil else { return }
         if let kg = defaults.bodyweightKg, !bodyweightEdited {
@@ -522,7 +521,7 @@ private extension View {
 
 #Preview {
     ReadinessCheckinCard()
-        .environment(HealthKitHealthStore())
+        .environment(AppleHealth(store: HealthKitHealthStore()))
         .environment(SyncEngine(
             container: try! ToroSchema.makeContainer(inMemory: true),
             apiProvider: { nil }
