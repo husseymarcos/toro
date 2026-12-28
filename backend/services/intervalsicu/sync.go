@@ -15,6 +15,7 @@ import (
 	"uuid"
 
 	"app/models"
+	"app/services/syncstore"
 )
 
 // ErrDisabled reports a push attempted while neither
@@ -170,7 +171,7 @@ func (s *Service) importActivity(ctx context.Context, activity Activity, discipl
 		return false, nil
 	}
 
-	start := normalizeTime(ctx, activity.StartDateLocal)
+	start := syncstore.NormalizeTime(ctx, activity.StartDateLocal)
 	workout := models.Workout{
 		ID:              deterministicID("workout", activity.ID),
 		Discipline:      discipline,
@@ -367,7 +368,7 @@ func (s *Service) PushWorkout(ctx context.Context, id uuid.UUID) (models.Workout
 		return models.Workout{}, err
 	}
 
-	effective := normalizeTime(ctx, date.Now(ctx))
+	effective := syncstore.NormalizeTime(ctx, date.Now(ctx))
 	if row.ClientUpdatedAt.After(effective) {
 		effective = row.ClientUpdatedAt
 	}
@@ -404,12 +405,6 @@ func deterministicID(purpose, key string) uuid.UUID {
 	}
 
 	return id
-}
-
-// normalizeTime truncates t to the connection's timestamp
-// precision, so stored client write times compare equal on replay.
-func normalizeTime(ctx context.Context, t time.Time) time.Time {
-	return t.Truncate(db.From(ctx).TimePrecision())
 }
 
 func ptr[T any](v T) *T {

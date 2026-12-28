@@ -37,3 +37,21 @@ type Exercise struct {
 func (Exercise) Alive(q *model.Builder[Exercise]) *model.Builder[Exercise] {
 	return Alive(q)
 }
+
+// SyncID returns the row's client-generated UUID (syncstore.Record).
+func (m *Exercise) SyncID() uuid.UUID { return m.ID }
+
+// SyncClientUpdatedAt returns the client write time (syncstore.Record).
+func (m *Exercise) SyncClientUpdatedAt() time.Time { return m.ClientUpdatedAt }
+
+// SetSyncClientUpdatedAt stamps the client write time (syncstore.Record).
+func (m *Exercise) SetSyncClientUpdatedAt(t time.Time) { m.ClientUpdatedAt = t }
+
+// SyncDeletedAt returns the soft-delete tombstone (syncstore.Record).
+func (m *Exercise) SyncDeletedAt() *time.Time { return m.DeletedAt }
+
+// SetSyncDeletedAt stamps the soft-delete tombstone (syncstore.Record).
+func (m *Exercise) SetSyncDeletedAt(t *time.Time) { m.DeletedAt = t }
+
+// SyncUpdatedAt returns the server-managed update time (syncstore.Record).
+func (m *Exercise) SyncUpdatedAt() time.Time { return m.UpdatedAt }

@@ -83,20 +83,17 @@ func Upsert(r *web.Request) *web.Response {
 	fields := map[string][]string{}
 	fields = mergeFields(fields, requiredArrayFields(r, "workout_exercises", "endurance_steps"))
 	fields = mergeFields(fields, unknownWorkoutFields(r))
+	// workout_sets presence is a wire rule only the raw payload
+	// can see: every slot must send the array, possibly empty.
+	// All other structural checks (duplicates, parent agreement,
+	// inverted ranges, brick ordering) are the planauthoring
+	// service's canonical validation.
 	if form.WorkoutExercises != nil {
-		fields = mergeFields(fields, crossCheckExercises(*form.WorkoutExercises, &bodyID, func(i int) string {
-			return fmt.Sprintf("workout_exercises.%d.", i)
-		}))
-	}
-	if form.EnduranceSteps != nil {
-		fields = mergeFields(fields, crossCheckSteps(*form.EnduranceSteps, &bodyID, func(i int) string {
-			return fmt.Sprintf("endurance_steps.%d.", i)
-		}))
-	}
-	if form.BrickLegs != nil {
-		fields = mergeFields(fields, crossCheckLegs(*form.BrickLegs, &bodyID, func(i int) string {
-			return fmt.Sprintf("brick_legs.%d.", i)
-		}))
+		for i, ex := range *form.WorkoutExercises {
+			if ex.WorkoutSets == nil {
+				fields[fmt.Sprintf("workout_exercises.%d.workout_sets", i)] = []string{"The workout sets field is required."}
+			}
+		}
 	}
 	if len(fields) > 0 {
 		return validationFailed(fields)
@@ -107,7 +104,7 @@ func Upsert(r *web.Request) *web.Response {
 		return validationFailed(convFields)
 	}
 
-	row, created, warnings, err := services.From(r).Workouts.UpsertWorkout(r, in)
+	row, created, warnings, err := services.From(r).PlanAuthoring.UpsertWorkout(r, in)
 	if err != nil {
 		return fail(err)
 	}

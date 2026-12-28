@@ -14,6 +14,7 @@ import (
 	"app/services/gymprofiles"
 	"app/services/intervalsicu"
 	"app/services/padel"
+	"app/services/planauthoring"
 	"app/services/progression"
 	"app/services/readinesscheckins"
 	"app/services/shoes"
@@ -35,6 +36,7 @@ type Services struct {
 	Steps             *steps.Service
 	TrainingBlocks    *trainingblocks.Service
 	Workouts          *workouts.Service
+	PlanAuthoring     *planauthoring.Service
 }
 
 func New(env *config.Env, app *laravel.App) Services {
@@ -66,6 +68,9 @@ func New(env *config.Env, app *laravel.App) Services {
 		ThresholdPaceSecKm: int64(env.Int("GUARDRAILS_THRESHOLD_PACE_SEC_KM", guardrails.DefaultThresholdPaceSecKm)),
 	}
 
+	blocks := trainingblocks.New(guardOpts)
+	workoutSvc := workouts.New(guardOpts)
+
 	return Services{
 		AppSettings: appsettings.New(),
 		Steps:       steps.New(),
@@ -84,8 +89,9 @@ func New(env *config.Env, app *laravel.App) Services {
 		ReadinessCheckins: readinesscheckins.New(),
 		Padel:             padel.New(),
 		IntervalsICU:      intervalsicu.New(intervalsClient),
-		TrainingBlocks:    trainingblocks.New(guardOpts),
-		Workouts:          workouts.New(guardOpts),
+		TrainingBlocks:    blocks,
+		Workouts:          workoutSvc,
+		PlanAuthoring:     planauthoring.New(blocks, workoutSvc, guardOpts),
 	}
 }
 

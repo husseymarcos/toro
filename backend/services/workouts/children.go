@@ -12,6 +12,7 @@ import (
 
 	"app/models"
 	"app/services/guardrails"
+	"app/services/syncstore"
 )
 
 // The standalone child endpoints apply the same per-row
@@ -22,12 +23,8 @@ import (
 // GetExercise returns the workout exercise with the given id,
 // including a soft-deleted row, with its live sets loaded.
 func (s *Service) GetExercise(ctx context.Context, id uuid.UUID) (models.WorkoutExercise, error) {
-	row, err := models.FindWithTrashed[models.WorkoutExercise](ctx, id)
+	row, err := syncstore.Get[models.WorkoutExercise](ctx, id, ErrNotFound)
 	if err != nil {
-		if db.IsNotFound(err) {
-			return models.WorkoutExercise{}, ErrNotFound
-		}
-
 		return models.WorkoutExercise{}, err
 	}
 	if err := model.Load(ctx, &row, "workout_sets"); err != nil {
@@ -61,9 +58,9 @@ func (s *Service) ListExercises(ctx context.Context, updatedSince *time.Time) ([
 // reconciling its embedded sets per row exactly as the nested
 // workout upsert does. The boolean reports creation.
 func (s *Service) UpsertExercise(ctx context.Context, in ExerciseInput) (models.WorkoutExercise, bool, []guardrails.Violation, error) {
-	in.ClientUpdatedAt = normalizeTime(ctx, in.ClientUpdatedAt)
+	in.ClientUpdatedAt = syncstore.NormalizeTime(ctx, in.ClientUpdatedAt)
 	for i := range in.Sets {
-		in.Sets[i].ClientUpdatedAt = normalizeTime(ctx, in.Sets[i].ClientUpdatedAt)
+		in.Sets[i].ClientUpdatedAt = syncstore.NormalizeTime(ctx, in.Sets[i].ClientUpdatedAt)
 	}
 
 	fields := map[string][]string{}
@@ -163,7 +160,7 @@ func (s *Service) UpsertExercise(ctx context.Context, in ExerciseInput) (models.
 // the caller's transaction, bumps the owning workout(s), and
 // reports whether the exercise row was created.
 func (s *Service) reconcileExercise(ctx context.Context, in ExerciseInput) (bool, []uuid.UUID, bool, error) {
-	now := normalizeTime(ctx, date.Now(ctx))
+	now := syncstore.NormalizeTime(ctx, date.Now(ctx))
 
 	// Parent-first locking, matching the aggregate upsert: lock
 	// the destination (and any source) workout before the slot,
@@ -349,15 +346,12 @@ func (s *Service) DeleteExercise(ctx context.Context, id uuid.UUID, clientUpdate
 				return errOwnershipChanged
 			}
 
-			mutation := normalizeTime(ctx, date.Now(ctx))
-			if clientUpdatedAt != nil {
-				mutation = normalizeTime(ctx, *clientUpdatedAt)
-			}
+			mutation := syncstore.EffectiveTime(ctx, clientUpdatedAt)
 			if !mutation.After(existing.ClientUpdatedAt) {
 				return nil
 			}
 
-			now := normalizeTime(ctx, date.Now(ctx))
+			now := syncstore.NormalizeTime(ctx, date.Now(ctx))
 			if err := tombstoneExerciseRow(ctx, &existing, mutation, now); err != nil {
 				return err
 			}
@@ -380,41 +374,19 @@ func (s *Service) DeleteExercise(ctx context.Context, id uuid.UUID, clientUpdate
 // GetSet returns the workout set with the given id, including a
 // soft-deleted row.
 func (s *Service) GetSet(ctx context.Context, id uuid.UUID) (models.WorkoutSet, error) {
-	row, err := models.FindWithTrashed[models.WorkoutSet](ctx, id)
-	if err != nil {
-		if db.IsNotFound(err) {
-			return models.WorkoutSet{}, ErrNotFound
-		}
-
-		return models.WorkoutSet{}, err
-	}
-
-	return row, nil
+	return syncstore.Get[models.WorkoutSet](ctx, id, ErrNotFound)
 }
 
 // ListSets is the delta pull for workout sets.
 func (s *Service) ListSets(ctx context.Context, updatedSince *time.Time) ([]models.WorkoutSet, error) {
-	q := models.QueryWithTrashed[models.WorkoutSet]()
-	if updatedSince != nil {
-		q = q.WhereGe("updated_at", *updatedSince)
-	}
-
-	rows, err := q.OrderBy("updated_at").OrderBy("id").Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if rows == nil {
-		rows = []models.WorkoutSet{}
-	}
-
-	return rows, nil
+	return syncstore.List[models.WorkoutSet](ctx, updatedSince)
 }
 
 // UpsertSet creates the set or replaces it in full, advancing the
 // owning workout's updated_at when the row changes. The boolean
 // reports creation.
 func (s *Service) UpsertSet(ctx context.Context, in SetInput) (models.WorkoutSet, bool, error) {
-	in.ClientUpdatedAt = normalizeTime(ctx, in.ClientUpdatedAt)
+	in.ClientUpdatedAt = syncstore.NormalizeTime(ctx, in.ClientUpdatedAt)
 
 	if err := requireExists[models.WorkoutExercise](ctx, in.WorkoutExerciseID); err != nil {
 		if !db.IsNotFound(err) {
@@ -571,15 +543,12 @@ func (s *Service) DeleteSet(ctx context.Context, id uuid.UUID, clientUpdatedAt *
 				return errOwnershipChanged
 			}
 
-			mutation := normalizeTime(ctx, date.Now(ctx))
-			if clientUpdatedAt != nil {
-				mutation = normalizeTime(ctx, *clientUpdatedAt)
-			}
+			mutation := syncstore.EffectiveTime(ctx, clientUpdatedAt)
 			if !mutation.After(existing.ClientUpdatedAt) {
 				return nil
 			}
 
-			now := normalizeTime(ctx, date.Now(ctx))
+			now := syncstore.NormalizeTime(ctx, date.Now(ctx))
 			if err := tombstoneSetRow(ctx, &existing, mutation, now); err != nil {
 				return err
 			}
@@ -603,34 +572,12 @@ func (s *Service) DeleteSet(ctx context.Context, id uuid.UUID, clientUpdatedAt *
 // GetStep returns the endurance step with the given id, including
 // a soft-deleted row.
 func (s *Service) GetStep(ctx context.Context, id uuid.UUID) (models.EnduranceStep, error) {
-	row, err := models.FindWithTrashed[models.EnduranceStep](ctx, id)
-	if err != nil {
-		if db.IsNotFound(err) {
-			return models.EnduranceStep{}, ErrNotFound
-		}
-
-		return models.EnduranceStep{}, err
-	}
-
-	return row, nil
+	return syncstore.Get[models.EnduranceStep](ctx, id, ErrNotFound)
 }
 
 // ListSteps is the delta pull for endurance steps.
 func (s *Service) ListSteps(ctx context.Context, updatedSince *time.Time) ([]models.EnduranceStep, error) {
-	q := models.QueryWithTrashed[models.EnduranceStep]()
-	if updatedSince != nil {
-		q = q.WhereGe("updated_at", *updatedSince)
-	}
-
-	rows, err := q.OrderBy("updated_at").OrderBy("id").Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if rows == nil {
-		rows = []models.EnduranceStep{}
-	}
-
-	return rows, nil
+	return syncstore.List[models.EnduranceStep](ctx, updatedSince)
 }
 
 // UpsertStep creates the step or replaces it in full, advancing
@@ -639,7 +586,7 @@ func (s *Service) ListSteps(ctx context.Context, updatedSince *time.Time) ([]mod
 // on the applied state (see guardrails.go); the returned
 // violations are the warnings the committed plan carries.
 func (s *Service) UpsertStep(ctx context.Context, in StepInput) (models.EnduranceStep, bool, []guardrails.Violation, error) {
-	in.ClientUpdatedAt = normalizeTime(ctx, in.ClientUpdatedAt)
+	in.ClientUpdatedAt = syncstore.NormalizeTime(ctx, in.ClientUpdatedAt)
 
 	if err := requireExists[models.Workout](ctx, in.WorkoutID); err != nil {
 		if !db.IsNotFound(err) {
@@ -770,15 +717,12 @@ func (s *Service) DeleteStep(ctx context.Context, id uuid.UUID, clientUpdatedAt 
 				return errOwnershipChanged
 			}
 
-			mutation := normalizeTime(ctx, date.Now(ctx))
-			if clientUpdatedAt != nil {
-				mutation = normalizeTime(ctx, *clientUpdatedAt)
-			}
+			mutation := syncstore.EffectiveTime(ctx, clientUpdatedAt)
 			if !mutation.After(existing.ClientUpdatedAt) {
 				return nil
 			}
 
-			now := normalizeTime(ctx, date.Now(ctx))
+			now := syncstore.NormalizeTime(ctx, date.Now(ctx))
 			if err := tombstoneStepRow(ctx, &existing, mutation, now); err != nil {
 				return err
 			}
@@ -802,41 +746,19 @@ func (s *Service) DeleteStep(ctx context.Context, id uuid.UUID, clientUpdatedAt 
 // GetLeg returns the brick leg with the given id, including a
 // soft-deleted row.
 func (s *Service) GetLeg(ctx context.Context, id uuid.UUID) (models.BrickLeg, error) {
-	row, err := models.FindWithTrashed[models.BrickLeg](ctx, id)
-	if err != nil {
-		if db.IsNotFound(err) {
-			return models.BrickLeg{}, ErrNotFound
-		}
-
-		return models.BrickLeg{}, err
-	}
-
-	return row, nil
+	return syncstore.Get[models.BrickLeg](ctx, id, ErrNotFound)
 }
 
 // ListLegs is the delta pull for brick legs.
 func (s *Service) ListLegs(ctx context.Context, updatedSince *time.Time) ([]models.BrickLeg, error) {
-	q := models.QueryWithTrashed[models.BrickLeg]()
-	if updatedSince != nil {
-		q = q.WhereGe("updated_at", *updatedSince)
-	}
-
-	rows, err := q.OrderBy("updated_at").OrderBy("id").Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if rows == nil {
-		rows = []models.BrickLeg{}
-	}
-
-	return rows, nil
+	return syncstore.List[models.BrickLeg](ctx, updatedSince)
 }
 
 // UpsertLeg creates the leg or replaces it in full, advancing the
 // owning workout's updated_at when the row changes. The boolean
 // reports creation.
 func (s *Service) UpsertLeg(ctx context.Context, in LegInput) (models.BrickLeg, bool, error) {
-	in.ClientUpdatedAt = normalizeTime(ctx, in.ClientUpdatedAt)
+	in.ClientUpdatedAt = syncstore.NormalizeTime(ctx, in.ClientUpdatedAt)
 
 	if err := requireExists[models.Workout](ctx, in.WorkoutID); err != nil {
 		if !db.IsNotFound(err) {
@@ -970,15 +892,12 @@ func (s *Service) DeleteLeg(ctx context.Context, id uuid.UUID, clientUpdatedAt *
 				return errOwnershipChanged
 			}
 
-			mutation := normalizeTime(ctx, date.Now(ctx))
-			if clientUpdatedAt != nil {
-				mutation = normalizeTime(ctx, *clientUpdatedAt)
-			}
+			mutation := syncstore.EffectiveTime(ctx, clientUpdatedAt)
 			if !mutation.After(existing.ClientUpdatedAt) {
 				return nil
 			}
 
-			now := normalizeTime(ctx, date.Now(ctx))
+			now := syncstore.NormalizeTime(ctx, date.Now(ctx))
 			if err := tombstoneLegRow(ctx, &existing, mutation, now); err != nil {
 				return err
 			}

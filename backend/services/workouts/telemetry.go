@@ -11,6 +11,7 @@ import (
 	"uuid"
 
 	"app/models"
+	"app/services/syncstore"
 )
 
 // TelemetryInput is one endurance telemetry record as written by a
@@ -32,36 +33,14 @@ type TelemetryInput struct {
 // GetTelemetry returns the telemetry record with the given id,
 // including a soft-deleted row.
 func (s *Service) GetTelemetry(ctx context.Context, id uuid.UUID) (models.EnduranceTelemetry, error) {
-	row, err := models.FindWithTrashed[models.EnduranceTelemetry](ctx, id)
-	if err != nil {
-		if db.IsNotFound(err) {
-			return models.EnduranceTelemetry{}, ErrNotFound
-		}
-
-		return models.EnduranceTelemetry{}, err
-	}
-
-	return row, nil
+	return syncstore.Get[models.EnduranceTelemetry](ctx, id, ErrNotFound)
 }
 
 // ListTelemetry is the delta pull for endurance telemetry: with
 // UpdatedSince, every row changed at or after that instant,
 // tombstones included; without it, a full pull.
 func (s *Service) ListTelemetry(ctx context.Context, updatedSince *time.Time) ([]models.EnduranceTelemetry, error) {
-	q := models.QueryWithTrashed[models.EnduranceTelemetry]()
-	if updatedSince != nil {
-		q = q.WhereGe("updated_at", *updatedSince)
-	}
-
-	rows, err := q.OrderBy("updated_at").OrderBy("id").Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if rows == nil {
-		rows = []models.EnduranceTelemetry{}
-	}
-
-	return rows, nil
+	return syncstore.List[models.EnduranceTelemetry](ctx, updatedSince)
 }
 
 // UpsertTelemetry creates the telemetry record or replaces it in
@@ -74,7 +53,7 @@ func (s *Service) ListTelemetry(ctx context.Context, updatedSince *time.Time) ([
 // request stays a no-op). A record may move to a workout with no
 // telemetry yet, like any other child row.
 func (s *Service) UpsertTelemetry(ctx context.Context, in TelemetryInput) (models.EnduranceTelemetry, bool, error) {
-	in.ClientUpdatedAt = normalizeTime(ctx, in.ClientUpdatedAt)
+	in.ClientUpdatedAt = syncstore.NormalizeTime(ctx, in.ClientUpdatedAt)
 
 	if err := requireExists[models.Workout](ctx, in.WorkoutID); err != nil {
 		if !db.IsNotFound(err) {
@@ -209,15 +188,12 @@ func (s *Service) DeleteTelemetry(ctx context.Context, id uuid.UUID, clientUpdat
 				return errOwnershipChanged
 			}
 
-			mutation := normalizeTime(ctx, date.Now(ctx))
-			if clientUpdatedAt != nil {
-				mutation = normalizeTime(ctx, *clientUpdatedAt)
-			}
+			mutation := syncstore.EffectiveTime(ctx, clientUpdatedAt)
 			if !mutation.After(existing.ClientUpdatedAt) {
 				return nil
 			}
 
-			now := normalizeTime(ctx, date.Now(ctx))
+			now := syncstore.NormalizeTime(ctx, date.Now(ctx))
 			if err := tombstoneTelemetryRow(ctx, &existing, mutation, now); err != nil {
 				return err
 			}
@@ -241,10 +217,7 @@ func (s *Service) DeleteTelemetry(ctx context.Context, id uuid.UUID, clientUpdat
 // lockTelemetry reads a telemetry record for mutation inside a
 // transaction, holding a row lock until that transaction ends.
 func lockTelemetry(ctx context.Context, id uuid.UUID) (models.EnduranceTelemetry, error) {
-	return model.Query[models.EnduranceTelemetry]().
-		WhereEq("id", id).
-		LockForUpdate().
-		First(ctx)
+	return syncstore.Lock[models.EnduranceTelemetry](ctx, id)
 }
 
 // applyTelemetry creates the telemetry record, or replaces it in
@@ -290,7 +263,7 @@ func applyTelemetry(ctx context.Context, in TelemetryInput, stored models.Endura
 }
 
 func tombstoneTelemetryRow(ctx context.Context, row *models.EnduranceTelemetry, mutation, now time.Time) error {
-	row.ClientUpdatedAt, row.DeletedAt = tombstoneState(row.DeletedAt, mutation, now)
+	row.ClientUpdatedAt, row.DeletedAt = syncstore.TombstoneState(row.DeletedAt, mutation, now)
 
 	return model.Save(ctx, row)
 }

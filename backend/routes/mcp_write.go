@@ -10,25 +10,26 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.laravel.com/date"
-	"go.laravel.com/db"
 	"uuid"
 
 	"app/models"
 	"app/services"
 	"app/services/guardrails"
+	"app/services/planauthoring"
 	"app/services/progression"
 	"app/services/trainingblocks"
 	workoutsvc "app/services/workouts"
 )
 
 // Coach write tools (issue #50, SPEC §3.5 "Coach Actions"). Every
-// handler here is a thin translation layer over the same services
-// the REST API uses (services.From(ctx).TrainingBlocks,
-// .Workouts, .Progression): the services own last-write-wins,
-// nested-child reconciliation, and the coaching-guardrails check
-// (#49), which runs inside each service write's transaction on the
-// reconciled state. This file adds only MCP-shaped input
-// validation/defaults, override bookkeeping, and error rendering.
+// handler here is a thin translation layer over the planauthoring
+// service (services.From(ctx).PlanAuthoring) — the deep module
+// the REST workout endpoints and the web plan editor also use:
+// it owns atomic whole-block saves, the partial-workout merge,
+// canonical structural validation, the guardrail check on the
+// reconciled state, and override bookkeeping. This file adds
+// only MCP-shaped input parsing (wire strings into typed patch
+// values) and error/output rendering.
 //
 // Guardrail contract: error-severity violations reject the write
 // (the whole tool call, for create_training_block) unless the
@@ -57,16 +58,12 @@ import (
 // replaces the aggregate exactly like REST. New workouts require
 // discipline and title; status defaults to planned.
 
+// Enum membership for the block spec is checked here (string
+// wire input); workout enum/range validation is the
+// planauthoring service's canonical check.
 var (
-	writeDisciplines      = []string{models.DisciplineLift, models.DisciplineRun, models.DisciplineBike, models.DisciplineSwim, models.DisciplineBrick}
-	writeBlockStatuses    = []string{models.TrainingBlockStatusPlanned, models.TrainingBlockStatusActive, models.TrainingBlockStatusCompleted, models.TrainingBlockStatusArchived}
-	writeWorkoutStatuses  = []string{models.WorkoutStatusPlanned, models.WorkoutStatusCompleted, models.WorkoutStatusSkipped}
-	writeSetTypes         = []string{models.SetTypeWarmup, models.SetTypeWorking, models.SetTypeDrop, models.SetTypePartial}
-	writeStepTypes        = []string{models.StepTypeWarmup, models.StepTypeInterval, models.StepTypeRecovery, models.StepTypeSteady, models.StepTypeCooldown}
-	writeTargetTypes      = []string{models.TargetTypeTime, models.TargetTypeDistance}
-	writeSwimEnvironments = []string{models.SwimEnvironmentPool, models.SwimEnvironmentOpenWater}
-	writeBikeEnvironments = []string{models.BikeEnvironmentIndoor, models.BikeEnvironmentOutdoor}
-	writeLegDisciplines   = []string{models.DisciplineBike, models.DisciplineRun}
+	writeDisciplines   = []string{models.DisciplineLift, models.DisciplineRun, models.DisciplineBike, models.DisciplineSwim, models.DisciplineBrick}
+	writeBlockStatuses = []string{models.TrainingBlockStatusPlanned, models.TrainingBlockStatusActive, models.TrainingBlockStatusCompleted, models.TrainingBlockStatusArchived}
 )
 
 // --- create_training_block ---
@@ -237,24 +234,6 @@ func violationViews(violations []guardrails.Violation) []violationOutput {
 			Message:    v.Message,
 			WorkoutIDs: ids,
 		})
-	}
-
-	return out
-}
-
-func dedupeViolations(violations []guardrails.Violation) []guardrails.Violation {
-	seen := map[string]bool{}
-	out := make([]guardrails.Violation, 0, len(violations))
-	for _, v := range violations {
-		ids := make([]string, 0, len(v.WorkoutIDs))
-		for _, id := range v.WorkoutIDs {
-			ids = append(ids, id.String())
-		}
-		key := v.Rule + "|" + v.Severity + "|" + v.Message + "|" + strings.Join(ids, ",")
-		if !seen[key] {
-			seen[key] = true
-			out = append(out, v)
-		}
 	}
 
 	return out
@@ -473,107 +452,71 @@ func workoutWriteView(row models.Workout) workoutWriteOutput {
 // --- handlers ---
 
 // createTrainingBlock creates the block and every planned workout
-// in one outer transaction: the block service and each workout
-// service call join it as savepoints, so any failure (validation,
-// guardrails, database) rolls the whole spec back and nothing is
-// half-created. Each workout's own guardrail check sees the block
-// and the earlier workouts from the same spec, because they share
-// the transaction.
+// through the planauthoring service's atomic block save: any
+// failure (validation, guardrails, database) rolls the whole spec
+// back and nothing is half-created, and the guardrail verdict is
+// one pass over the reconciled block.
 func createTrainingBlock(ctx context.Context, _ *mcp.CallToolRequest, in createTrainingBlockInput) (*mcp.CallToolResult, createTrainingBlockOutput, error) {
 	const tool = "create_training_block"
 	now := time.Now().UTC()
-	blockInput, blockID, err := convertBlockWrite(tool, in.Spec, now, effectiveOverride(in.OverrideReason, in.Spec.OverrideReason))
+	override := effectiveOverride(in.OverrideReason, in.Spec.OverrideReason)
+	blockInput, blockID, err := convertBlockWrite(tool, in.Spec, now, override)
 	if err != nil {
 		return nil, createTrainingBlockOutput{}, err
 	}
 
 	workoutInputs := make([]workoutsvc.WorkoutInput, 0, len(in.Spec.Workouts))
-	seenWorkouts := map[string]bool{}
-	for i, w := range in.Spec.Workouts {
-		if seenWorkouts[w.ID] {
-			return nil, createTrainingBlockOutput{}, fmt.Errorf("%s: spec.workouts.%d.id %q is duplicated", tool, i, w.ID)
-		}
-		seenWorkouts[w.ID] = true
-		wi, err := convertWorkoutWrite(tool, w, now, &blockID, nil, effectiveOverride(in.OverrideReason, in.Spec.OverrideReason, w.OverrideReason))
+	for _, w := range in.Spec.Workouts {
+		patch, err := patchFromWriteInput(tool, w, now)
 		if err != nil {
 			return nil, createTrainingBlockOutput{}, err
+		}
+		patch.DefaultBlockID = &blockID
+		patch.OverrideReason = effectiveOverride(in.OverrideReason, in.Spec.OverrideReason, w.OverrideReason)
+		wi, err := services.From(ctx).PlanAuthoring.ResolveWorkoutPatch(patch, nil)
+		if err != nil {
+			return nil, createTrainingBlockOutput{}, writeToolError(tool, err)
 		}
 		workoutInputs = append(workoutInputs, wi)
 	}
 
-	var (
-		blockRow     models.TrainingBlock
-		blockCreated bool
-		workoutRows  []models.Workout
-		allWarnings  []guardrails.Violation
-	)
-	err = db.Transaction(ctx, func(txCtx context.Context) error {
-		svc := services.From(txCtx)
-		row, created, warnings, err := svc.TrainingBlocks.Upsert(txCtx, blockInput)
-		if err != nil {
-			return err
-		}
-		blockRow, blockCreated = row, created
-		allWarnings = append(allWarnings, warnings...)
-		for _, wi := range workoutInputs {
-			row, _, warnings, err := svc.Workouts.UpsertWorkout(txCtx, wi)
-			if err != nil {
-				return err
-			}
-			workoutRows = append(workoutRows, row)
-			allWarnings = append(allWarnings, warnings...)
-		}
-
-		return nil
+	result, err := services.From(ctx).PlanAuthoring.SaveBlock(ctx, planauthoring.BlockSave{
+		Block:          blockInput,
+		Workouts:       workoutInputs,
+		OverrideReason: override,
 	})
 	if err != nil {
 		return nil, createTrainingBlockOutput{}, writeToolError(tool, err)
 	}
 
-	workouts := make([]workoutWriteOutput, 0, len(workoutRows))
-	for _, row := range workoutRows {
+	workouts := make([]workoutWriteOutput, 0, len(result.Workouts))
+	for _, row := range result.Workouts {
 		workouts = append(workouts, workoutWriteView(row))
 	}
 
 	return nil, createTrainingBlockOutput{
-		Block:             blockWriteView(blockRow),
+		Block:             blockWriteView(result.Block),
 		Workouts:          workouts,
-		Created:           blockCreated,
-		GuardrailWarnings: violationViews(dedupeViolations(allWarnings)),
+		Created:           result.Created,
+		GuardrailWarnings: violationViews(result.Warnings),
 	}, nil
 }
 
 // upsertPlannedWorkout adds a new workout or merges into an
 // existing one (see the file doc for the merge rules), through
-// the shared workout service. Guardrail errors reject unless an
-// override_reason is present; warnings ride back alongside the
-// saved workout.
+// the planauthoring service's patch write. Guardrail errors
+// reject unless an override_reason is present; warnings ride
+// back alongside the saved workout.
 func upsertPlannedWorkout(ctx context.Context, _ *mcp.CallToolRequest, in upsertPlannedWorkoutInput) (*mcp.CallToolResult, upsertPlannedWorkoutOutput, error) {
 	const tool = "upsert_planned_workout"
 	now := time.Now().UTC()
-	id, err := parseToolUUID(tool, "workout.id", in.Workout.ID)
+	patch, err := patchFromWriteInput(tool, in.Workout, now)
 	if err != nil {
 		return nil, upsertPlannedWorkoutOutput{}, err
 	}
+	patch.OverrideReason = effectiveOverride(in.OverrideReason, in.Workout.OverrideReason)
 
-	svc := services.From(ctx)
-	row, getErr := svc.Workouts.Get(ctx, id)
-	var existing *models.Workout
-	switch {
-	case getErr == nil:
-		existing = &row
-	case errors.Is(getErr, workoutsvc.ErrNotFound):
-		existing = nil
-	default:
-		return nil, upsertPlannedWorkoutOutput{}, writeToolError(tool, getErr)
-	}
-
-	wi, err := convertWorkoutWrite(tool, in.Workout, now, nil, existing, effectiveOverride(in.OverrideReason, in.Workout.OverrideReason))
-	if err != nil {
-		return nil, upsertPlannedWorkoutOutput{}, err
-	}
-
-	saved, created, warnings, err := svc.Workouts.UpsertWorkout(ctx, wi)
+	saved, created, warnings, err := services.From(ctx).PlanAuthoring.PatchWorkout(ctx, patch)
 	if err != nil {
 		return nil, upsertPlannedWorkoutOutput{}, writeToolError(tool, err)
 	}
@@ -635,24 +578,6 @@ func effectiveOverride(values ...*string) string {
 	return ""
 }
 
-// withOverrideNote appends the guardrail-override audit line to a
-// workout's notes, returning the notes unchanged when the exact
-// line is already present (a replayed write must not duplicate
-// it). The services only suppress errors for a non-empty override;
-// recording it here is what puts it in the stored notes.
-func withOverrideNote(notes *string, reason string) *string {
-	line := "Guardrail override: " + reason
-	if notes == nil || strings.TrimSpace(*notes) == "" {
-		return &line
-	}
-	if strings.Contains(*notes, line) {
-		return notes
-	}
-	combined := *notes + "\n\n" + line
-
-	return &combined
-}
-
 // writeToolError renders a service failure as the tool error the
 // agent acts on: guardrail blocks name every blocking violation
 // and point at override_reason, reference validation names the
@@ -675,20 +600,31 @@ func writeToolError(tool string, err error) error {
 
 	var validationErr *workoutsvc.ValidationError
 	if errors.As(err, &validationErr) {
-		fields := make([]string, 0, len(validationErr.Fields))
-		for field := range validationErr.Fields {
-			fields = append(fields, field)
-		}
-		slices.Sort(fields)
-		parts := make([]string, 0, len(fields))
-		for _, field := range fields {
-			parts = append(parts, field+": "+strings.Join(validationErr.Fields[field], "; "))
-		}
+		return fmt.Errorf("%s: validation failed: %s", tool, renderValidationFields(validationErr.Fields))
+	}
 
-		return fmt.Errorf("%s: validation failed: %s", tool, strings.Join(parts, "; "))
+	var authoringErr *planauthoring.ValidationError
+	if errors.As(err, &authoringErr) {
+		return fmt.Errorf("%s: validation failed: %s", tool, renderValidationFields(authoringErr.Fields))
 	}
 
 	return fmt.Errorf("%s: %w", tool, err)
+}
+
+// renderValidationFields renders a field-errors map as sorted
+// "field: message; field: message" text for tool errors.
+func renderValidationFields(fields map[string][]string) string {
+	names := make([]string, 0, len(fields))
+	for field := range fields {
+		names = append(names, field)
+	}
+	slices.Sort(names)
+	parts := make([]string, 0, len(names))
+	for _, field := range names {
+		parts = append(parts, field+": "+strings.Join(fields[field], "; "))
+	}
+
+	return strings.Join(parts, "; ")
 }
 
 func checkWriteEnum(tool, field, value string, allowed []string) error {
@@ -749,22 +685,6 @@ func clearableString(raw *string) *string {
 	return raw
 }
 
-func checkMinInt64(tool, field string, value *int64, min int64) error {
-	if value != nil && *value < min {
-		return fmt.Errorf("%s: invalid %s %d: want at least %d", tool, field, *value, min)
-	}
-
-	return nil
-}
-
-func checkMinFloat64(tool, field string, value *float64, min float64) error {
-	if value != nil && *value < min {
-		return fmt.Errorf("%s: invalid %s %v: want at least %v", tool, field, *value, min)
-	}
-
-	return nil
-}
-
 // convertBlockWrite validates a block spec and resolves its
 // service input. Status defaults to planned when omitted.
 func convertBlockWrite(tool string, spec createTrainingBlockSpec, now time.Time, override string) (trainingblocks.Input, uuid.UUID, error) {
@@ -818,451 +738,205 @@ func convertBlockWrite(tool string, spec createTrainingBlockSpec, now time.Time,
 	}, id, nil
 }
 
-// storedWorkoutInput converts a stored workout (children loaded)
-// back into a service input carrying the stored timestamps, so
-// the merge overlay can keep any field the caller omitted.
-func storedWorkoutInput(row models.Workout) workoutsvc.WorkoutInput {
-	in := workoutsvc.WorkoutInput{
-		ID:             row.ID,
-		BlockID:        row.BlockID,
-		Discipline:     row.Discipline,
-		Title:          row.Title,
-		ScheduledDate:  row.ScheduledDate,
-		Status:         row.Status,
-		StartedAt:      row.StartedAt,
-		EndedAt:        row.EndedAt,
-		DurationSec:    row.DurationSec,
-		RPE:            row.RPE,
-		Notes:          row.Notes,
-		FuelingNotes:   row.FuelingNotes,
-		ExternalSource: row.ExternalSource,
-		ExternalID:     row.ExternalID,
-		ShoeID:         row.ShoeID,
-
-		SwimPoolLengthM:      row.SwimPoolLengthM,
-		SwimEnvironment:      row.SwimEnvironment,
-		SwimPaceSecPer100m:   row.SwimPaceSecPer100m,
-		BikeAvgPowerW:        row.BikeAvgPowerW,
-		BikeNormalizedPowerW: row.BikeNormalizedPowerW,
-		BikeAvgCadenceRpm:    row.BikeAvgCadenceRpm,
-		BikeEnvironment:      row.BikeEnvironment,
-		BikeTSS:              row.BikeTSS,
-
-		ClientUpdatedAt: row.ClientUpdatedAt,
-		LegsPresent:     true,
-	}
-	for _, slot := range row.WorkoutExercises {
-		ex := workoutsvc.ExerciseInput{
-			ID:              slot.ID,
-			WorkoutID:       slot.WorkoutID,
-			ExerciseID:      slot.ExerciseID,
-			OrderIndex:      slot.OrderIndex,
-			SupersetGroup:   slot.SupersetGroup,
-			TargetSets:      slot.TargetSets,
-			TargetRepMin:    slot.TargetRepMin,
-			TargetRepMax:    slot.TargetRepMax,
-			TargetRIR:       slot.TargetRIR,
-			RestSec:         slot.RestSec,
-			ClientUpdatedAt: slot.ClientUpdatedAt,
-		}
-		for _, set := range slot.WorkoutSets {
-			ex.Sets = append(ex.Sets, workoutsvc.SetInput{
-				ID:                set.ID,
-				WorkoutExerciseID: set.WorkoutExerciseID,
-				SetIndex:          set.SetIndex,
-				SetType:           set.SetType,
-				WeightKg:          set.WeightKg,
-				Reps:              set.Reps,
-				RIR:               set.RIR,
-				CompletedAt:       set.CompletedAt,
-				ClientUpdatedAt:   set.ClientUpdatedAt,
-			})
-		}
-		in.Exercises = append(in.Exercises, ex)
-	}
-	if in.Exercises == nil {
-		in.Exercises = []workoutsvc.ExerciseInput{}
-	}
-	for _, step := range row.Steps {
-		in.Steps = append(in.Steps, workoutsvc.StepInput{
-			ID:              step.ID,
-			WorkoutID:       step.WorkoutID,
-			StepIndex:       step.StepIndex,
-			StepType:        step.StepType,
-			TargetType:      step.TargetType,
-			TargetValue:     step.TargetValue,
-			PaceMinSecKm:    step.PaceMinSecKm,
-			PaceMaxSecKm:    step.PaceMaxSecKm,
-			HRZone:          step.HRZone,
-			ClientUpdatedAt: step.ClientUpdatedAt,
-		})
-	}
-	if in.Steps == nil {
-		in.Steps = []workoutsvc.StepInput{}
-	}
-	for _, leg := range row.BrickLegs {
-		in.Legs = append(in.Legs, workoutsvc.LegInput{
-			ID:                leg.ID,
-			WorkoutID:         leg.WorkoutID,
-			LegIndex:          leg.LegIndex,
-			Discipline:        leg.Discipline,
-			TransitionTimeSec: leg.TransitionTimeSec,
-			ClientUpdatedAt:   leg.ClientUpdatedAt,
-		})
-	}
-	if in.Legs == nil {
-		in.Legs = []workoutsvc.LegInput{}
-	}
-
-	return in
-}
-
-// convertWorkoutWrite validates one workout write input and
-// resolves its service input. When existing is non-nil the
-// result starts from the stored workout and provided fields
-// overlay it (see the file doc); defaultBlockID, used by
-// create_training_block, supplies block_id when the caller
-// omitted it and rejects a conflicting explicit one.
-func convertWorkoutWrite(tool string, in workoutWriteInput, now time.Time, defaultBlockID *uuid.UUID, existing *models.Workout, override string) (workoutsvc.WorkoutInput, error) {
+// patchFromWriteInput parses one workout write payload into the
+// planauthoring patch type. This is parsing only: presence
+// semantics, collection defaults, the merge over any stored
+// workout, and all validation live in the planauthoring service.
+// Malformed UUID/date/timestamp strings fail here with the
+// field named, as before.
+func patchFromWriteInput(tool string, in workoutWriteInput, now time.Time) (planauthoring.WorkoutPatch, error) {
 	id, err := parseToolUUID(tool, "workout.id", in.ID)
 	if err != nil {
-		return workoutsvc.WorkoutInput{}, err
+		return planauthoring.WorkoutPatch{}, err
 	}
 
-	out := workoutsvc.WorkoutInput{
-		ID:        id,
-		Exercises: []workoutsvc.ExerciseInput{},
-		Steps:     []workoutsvc.StepInput{},
-		Legs:      []workoutsvc.LegInput{},
-	}
-	if existing != nil {
-		out = storedWorkoutInput(*existing)
-	}
+	patch := planauthoring.WorkoutPatch{
+		ID:         id,
+		Discipline: in.Discipline,
+		Title:      in.Title,
+		Status:     in.Status,
 
-	if in.BlockID != nil {
-		if *in.BlockID == "" {
-			out.BlockID = nil
-		} else {
-			blockID, err := parseToolUUID(tool, "workout.block_id", *in.BlockID)
-			if err != nil {
-				return workoutsvc.WorkoutInput{}, err
-			}
-			if defaultBlockID != nil && blockID != *defaultBlockID {
-				return workoutsvc.WorkoutInput{}, fmt.Errorf("%s: invalid workout.block_id %q: want the spec block %s", tool, *in.BlockID, defaultBlockID)
-			}
-			out.BlockID = &blockID
-		}
-	} else if defaultBlockID != nil {
-		blockID := *defaultBlockID
-		out.BlockID = &blockID
-	}
-	if in.Discipline != nil && strings.TrimSpace(*in.Discipline) != "" {
-		if err := checkWriteEnum(tool, "workout.discipline", *in.Discipline, writeDisciplines); err != nil {
-			return workoutsvc.WorkoutInput{}, err
-		}
-		out.Discipline = *in.Discipline
-	}
-	if in.Title != nil && strings.TrimSpace(*in.Title) != "" {
-		out.Title = *in.Title
-	}
-	if in.ScheduledDate != nil {
-		scheduled, err := parseWriteOptionalDate(tool, "workout.scheduled_date", in.ScheduledDate)
-		if err != nil {
-			return workoutsvc.WorkoutInput{}, err
-		}
-		out.ScheduledDate = scheduled
-	}
-	if in.Status != nil && strings.TrimSpace(*in.Status) != "" {
-		if err := checkWriteEnum(tool, "workout.status", *in.Status, writeWorkoutStatuses); err != nil {
-			return workoutsvc.WorkoutInput{}, err
-		}
-		out.Status = *in.Status
-	}
-	if existing == nil {
-		if strings.TrimSpace(out.Discipline) == "" {
-			return workoutsvc.WorkoutInput{}, fmt.Errorf("%s: invalid workout.discipline %q: want one of %s for a new workout", tool, "", strings.Join(writeDisciplines, ", "))
-		}
-		if strings.TrimSpace(out.Title) == "" {
-			return workoutsvc.WorkoutInput{}, fmt.Errorf("%s: invalid workout.title %q: want a non-empty title for a new workout", tool, "")
-		}
-		if out.Status == "" {
-			out.Status = models.WorkoutStatusPlanned
-		}
-	}
-	if in.StartedAt != nil {
-		started, err := parseWriteOptionalTime(tool, "workout.started_at", in.StartedAt)
-		if err != nil {
-			return workoutsvc.WorkoutInput{}, err
-		}
-		out.StartedAt = started
-	}
-	if in.EndedAt != nil {
-		ended, err := parseWriteOptionalTime(tool, "workout.ended_at", in.EndedAt)
-		if err != nil {
-			return workoutsvc.WorkoutInput{}, err
-		}
-		out.EndedAt = ended
-	}
-	if in.DurationSec != nil {
-		if err := checkMinInt64(tool, "workout.duration_sec", in.DurationSec, 0); err != nil {
-			return workoutsvc.WorkoutInput{}, err
-		}
-		out.DurationSec = in.DurationSec
-	}
-	if in.RPE != nil {
-		if *in.RPE < 1 || *in.RPE > 10 {
-			return workoutsvc.WorkoutInput{}, fmt.Errorf("%s: invalid workout.rpe %v: want between 1 and 10", tool, *in.RPE)
-		}
-		out.RPE = in.RPE
-	}
-	if in.Notes != nil {
-		out.Notes = clearableString(in.Notes)
-	}
-	if in.FuelingNotes != nil {
-		out.FuelingNotes = clearableString(in.FuelingNotes)
-	}
-	if in.ExternalSource != nil {
-		out.ExternalSource = clearableString(in.ExternalSource)
-	}
-	if in.ExternalID != nil {
-		out.ExternalID = clearableString(in.ExternalID)
-	}
-	if in.ShoeID != nil {
-		if *in.ShoeID == "" {
-			out.ShoeID = nil
-		} else {
-			shoeID, err := parseToolUUID(tool, "workout.shoe_id", *in.ShoeID)
-			if err != nil {
-				return workoutsvc.WorkoutInput{}, err
-			}
-			out.ShoeID = &shoeID
-		}
-	}
-	if in.SwimPoolLengthM != nil {
-		if *in.SwimPoolLengthM <= 0 {
-			return workoutsvc.WorkoutInput{}, fmt.Errorf("%s: invalid workout.swim_pool_length_m %v: want greater than 0", tool, *in.SwimPoolLengthM)
-		}
-		out.SwimPoolLengthM = in.SwimPoolLengthM
-	}
-	if in.SwimEnvironment != nil {
-		if *in.SwimEnvironment == "" {
-			out.SwimEnvironment = nil
-		} else {
-			if err := checkWriteEnum(tool, "workout.swim_environment", *in.SwimEnvironment, writeSwimEnvironments); err != nil {
-				return workoutsvc.WorkoutInput{}, err
-			}
-			out.SwimEnvironment = in.SwimEnvironment
-		}
-	}
-	if in.SwimPaceSecPer100m != nil {
-		if *in.SwimPaceSecPer100m <= 0 {
-			return workoutsvc.WorkoutInput{}, fmt.Errorf("%s: invalid workout.swim_pace_sec_per_100m %v: want greater than 0", tool, *in.SwimPaceSecPer100m)
-		}
-		out.SwimPaceSecPer100m = in.SwimPaceSecPer100m
-	}
-	if in.BikeAvgPowerW != nil {
-		if err := checkMinFloat64(tool, "workout.bike_avg_power_w", in.BikeAvgPowerW, 0); err != nil {
-			return workoutsvc.WorkoutInput{}, err
-		}
-		out.BikeAvgPowerW = in.BikeAvgPowerW
-	}
-	if in.BikeNormalizedPowerW != nil {
-		if err := checkMinFloat64(tool, "workout.bike_normalized_power_w", in.BikeNormalizedPowerW, 0); err != nil {
-			return workoutsvc.WorkoutInput{}, err
-		}
-		out.BikeNormalizedPowerW = in.BikeNormalizedPowerW
-	}
-	if in.BikeAvgCadenceRpm != nil {
-		if err := checkMinFloat64(tool, "workout.bike_avg_cadence_rpm", in.BikeAvgCadenceRpm, 0); err != nil {
-			return workoutsvc.WorkoutInput{}, err
-		}
-		out.BikeAvgCadenceRpm = in.BikeAvgCadenceRpm
-	}
-	if in.BikeEnvironment != nil {
-		if *in.BikeEnvironment == "" {
-			out.BikeEnvironment = nil
-		} else {
-			if err := checkWriteEnum(tool, "workout.bike_environment", *in.BikeEnvironment, writeBikeEnvironments); err != nil {
-				return workoutsvc.WorkoutInput{}, err
-			}
-			out.BikeEnvironment = in.BikeEnvironment
-		}
-	}
-	if in.BikeTSS != nil {
-		if err := checkMinFloat64(tool, "workout.bike_tss", in.BikeTSS, 0); err != nil {
-			return workoutsvc.WorkoutInput{}, err
-		}
-		out.BikeTSS = in.BikeTSS
-	}
+		DurationSec:    in.DurationSec,
+		RPE:            in.RPE,
+		Notes:          in.Notes,
+		FuelingNotes:   in.FuelingNotes,
+		ExternalSource: in.ExternalSource,
+		ExternalID:     in.ExternalID,
 
+		SwimPoolLengthM:      in.SwimPoolLengthM,
+		SwimEnvironment:      in.SwimEnvironment,
+		SwimPaceSecPer100m:   in.SwimPaceSecPer100m,
+		BikeAvgPowerW:        in.BikeAvgPowerW,
+		BikeNormalizedPowerW: in.BikeNormalizedPowerW,
+		BikeAvgCadenceRpm:    in.BikeAvgCadenceRpm,
+		BikeEnvironment:      in.BikeEnvironment,
+		BikeTSS:              in.BikeTSS,
+
+		Now: now,
+	}
+	if patch.BlockID, err = uuidPatch(tool, "workout.block_id", in.BlockID); err != nil {
+		return planauthoring.WorkoutPatch{}, err
+	}
+	if patch.ScheduledDate, err = datePatch(tool, "workout.scheduled_date", in.ScheduledDate); err != nil {
+		return planauthoring.WorkoutPatch{}, err
+	}
+	if patch.StartedAt, err = timePatch(tool, "workout.started_at", in.StartedAt); err != nil {
+		return planauthoring.WorkoutPatch{}, err
+	}
+	if patch.EndedAt, err = timePatch(tool, "workout.ended_at", in.EndedAt); err != nil {
+		return planauthoring.WorkoutPatch{}, err
+	}
+	if patch.ShoeID, err = uuidPatch(tool, "workout.shoe_id", in.ShoeID); err != nil {
+		return planauthoring.WorkoutPatch{}, err
+	}
 	if in.WorkoutExercises != nil {
-		exercises, err := convertExercisesWrite(tool, *in.WorkoutExercises, id, now)
+		exercises, err := exercisePatches(tool, *in.WorkoutExercises, now)
 		if err != nil {
-			return workoutsvc.WorkoutInput{}, err
+			return planauthoring.WorkoutPatch{}, err
 		}
-		out.Exercises = exercises
+		patch.Exercises = &exercises
 	}
 	if in.EnduranceSteps != nil {
-		steps, err := convertStepsWrite(tool, *in.EnduranceSteps, id, now)
+		steps, err := stepPatches(tool, *in.EnduranceSteps, now)
 		if err != nil {
-			return workoutsvc.WorkoutInput{}, err
+			return planauthoring.WorkoutPatch{}, err
 		}
-		out.Steps = steps
+		patch.Steps = &steps
 	}
 	if in.BrickLegs != nil {
-		legs, err := convertLegsWrite(tool, *in.BrickLegs, id, now)
+		legs, err := legPatches(tool, *in.BrickLegs, now)
 		if err != nil {
-			return workoutsvc.WorkoutInput{}, err
+			return planauthoring.WorkoutPatch{}, err
 		}
-		out.Legs = legs
-		out.LegsPresent = true
+		patch.Legs = &legs
+	}
+	if in.ClientUpdatedAt != nil {
+		parsed, err := parseWriteTime(tool, "workout.client_updated_at", in.ClientUpdatedAt, now)
+		if err != nil {
+			return planauthoring.WorkoutPatch{}, err
+		}
+		patch.ClientUpdatedAt = &parsed
 	}
 
-	clientUpdatedAt, err := parseWriteTime(tool, "workout.client_updated_at", in.ClientUpdatedAt, now)
-	if err != nil {
-		return workoutsvc.WorkoutInput{}, err
-	}
-	out.ClientUpdatedAt = clientUpdatedAt
-
-	if override != "" {
-		out.OverrideReason = override
-		out.Notes = withOverrideNote(out.Notes, override)
-	}
-
-	return out, nil
+	return patch, nil
 }
 
-// convertExercisesWrite validates nested exercise slots and
-// their sets, defaulting parent ids, indexes, set type, and
-// write times as documented on the input structs. Duplicate
-// slot or set ids inside the workout are rejected here; the
-// service reconcile remains the authority for stored rows.
-func convertExercisesWrite(tool string, list []exerciseWriteInput, workoutID uuid.UUID, now time.Time) ([]workoutsvc.ExerciseInput, error) {
-	out := make([]workoutsvc.ExerciseInput, 0, len(list))
-	seenExercises := map[string]bool{}
-	seenSets := map[string]bool{}
+// uuidPatch resolves a tri-state UUID input: absent stays absent
+// (outer nil: keep/default), empty clears (inner nil), a value
+// parses (inner non-nil).
+func uuidPatch(tool, field string, raw *string) (**uuid.UUID, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	if *raw == "" {
+		var cleared *uuid.UUID
+
+		return &cleared, nil
+	}
+	parsed, err := parseToolUUID(tool, field, *raw)
+	if err != nil {
+		return nil, err
+	}
+	inner := &parsed
+
+	return &inner, nil
+}
+
+func datePatch(tool, field string, raw *string) (**date.Date, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	parsed, err := parseWriteOptionalDate(tool, field, raw)
+	if err != nil {
+		return nil, err
+	}
+
+	return &parsed, nil
+}
+
+func timePatch(tool, field string, raw *string) (**time.Time, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	parsed, err := parseWriteOptionalTime(tool, field, raw)
+	if err != nil {
+		return nil, err
+	}
+
+	return &parsed, nil
+}
+
+// optionalParentPatch parses an optional nested parent id: absent
+// or empty stays nil so the service defaults it to the container.
+func optionalParentPatch(tool, field string, raw *string) (*uuid.UUID, error) {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return nil, nil
+	}
+	parsed, err := parseToolUUID(tool, field, *raw)
+	if err != nil {
+		return nil, err
+	}
+
+	return &parsed, nil
+}
+
+// optionalClientTime parses an optional nested client timestamp.
+func optionalClientTime(tool, field string, raw *string, now time.Time) (*time.Time, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	parsed, err := parseWriteTime(tool, field, raw, now)
+	if err != nil {
+		return nil, err
+	}
+
+	return &parsed, nil
+}
+
+func exercisePatches(tool string, list []exerciseWriteInput, now time.Time) ([]planauthoring.ExercisePatch, error) {
+	out := make([]planauthoring.ExercisePatch, 0, len(list))
 	for i, ex := range list {
 		prefix := fmt.Sprintf("workout.workout_exercises.%d.", i)
-		if seenExercises[ex.ID] {
-			return nil, fmt.Errorf("%s: invalid %sid %q: id is duplicated", tool, prefix, ex.ID)
-		}
-		seenExercises[ex.ID] = true
 		slotID, err := parseToolUUID(tool, prefix+"id", ex.ID)
 		if err != nil {
 			return nil, err
-		}
-		if ex.WorkoutID != nil && strings.TrimSpace(*ex.WorkoutID) != "" {
-			parentID, err := parseToolUUID(tool, prefix+"workout_id", *ex.WorkoutID)
-			if err != nil {
-				return nil, err
-			}
-			if parentID != workoutID {
-				return nil, fmt.Errorf("%s: invalid %sworkout_id %q: want the containing workout %s", tool, prefix, *ex.WorkoutID, workoutID)
-			}
 		}
 		exerciseID, err := parseToolUUID(tool, prefix+"exercise_id", ex.ExerciseID)
 		if err != nil {
 			return nil, err
 		}
-		if ex.OrderIndex != nil && *ex.OrderIndex < 0 {
-			return nil, fmt.Errorf("%s: invalid %sorder_index %d: want at least 0", tool, prefix, *ex.OrderIndex)
-		}
-		if err := checkMinInt64(tool, prefix+"target_sets", ex.TargetSets, 0); err != nil {
-			return nil, err
-		}
-		if err := checkMinInt64(tool, prefix+"target_rep_min", ex.TargetRepMin, 0); err != nil {
-			return nil, err
-		}
-		if err := checkMinInt64(tool, prefix+"target_rep_max", ex.TargetRepMax, 0); err != nil {
-			return nil, err
-		}
-		if ex.TargetRepMin != nil && ex.TargetRepMax != nil && *ex.TargetRepMax < *ex.TargetRepMin {
-			return nil, fmt.Errorf("%s: invalid %starget_rep_max %d: want at least target_rep_min %d", tool, prefix, *ex.TargetRepMax, *ex.TargetRepMin)
-		}
-		if err := checkMinFloat64(tool, prefix+"target_rir", ex.TargetRIR, 0); err != nil {
-			return nil, err
-		}
-		if err := checkMinInt64(tool, prefix+"rest_sec", ex.RestSec, 0); err != nil {
-			return nil, err
-		}
-		orderIndex := int64(i)
-		if ex.OrderIndex != nil {
-			orderIndex = *ex.OrderIndex
-		}
-		clientUpdatedAt, err := parseWriteTime(tool, prefix+"client_updated_at", ex.ClientUpdatedAt, now)
+		parentID, err := optionalParentPatch(tool, prefix+"workout_id", ex.WorkoutID)
 		if err != nil {
 			return nil, err
 		}
-
-		converted := workoutsvc.ExerciseInput{
-			ID:              slotID,
-			WorkoutID:       workoutID,
-			ExerciseID:      exerciseID,
-			OrderIndex:      orderIndex,
-			SupersetGroup:   ex.SupersetGroup,
-			TargetSets:      ex.TargetSets,
-			TargetRepMin:    ex.TargetRepMin,
-			TargetRepMax:    ex.TargetRepMax,
-			TargetRIR:       ex.TargetRIR,
-			RestSec:         ex.RestSec,
-			ClientUpdatedAt: clientUpdatedAt,
-			Sets:            []workoutsvc.SetInput{},
+		clientUpdatedAt, err := optionalClientTime(tool, prefix+"client_updated_at", ex.ClientUpdatedAt, now)
+		if err != nil {
+			return nil, err
 		}
+		sets := make([]planauthoring.SetPatch, 0, len(ex.WorkoutSets))
 		for j, setIn := range ex.WorkoutSets {
 			setPrefix := prefix + fmt.Sprintf("workout_sets.%d.", j)
-			if seenSets[setIn.ID] {
-				return nil, fmt.Errorf("%s: invalid %sid %q: id is duplicated", tool, setPrefix, setIn.ID)
-			}
-			seenSets[setIn.ID] = true
 			setID, err := parseToolUUID(tool, setPrefix+"id", setIn.ID)
 			if err != nil {
 				return nil, err
 			}
-			if setIn.WorkoutExerciseID != nil && strings.TrimSpace(*setIn.WorkoutExerciseID) != "" {
-				parentID, err := parseToolUUID(tool, setPrefix+"workout_exercise_id", *setIn.WorkoutExerciseID)
-				if err != nil {
-					return nil, err
-				}
-				if parentID != slotID {
-					return nil, fmt.Errorf("%s: invalid %sworkout_exercise_id %q: want the containing slot %s", tool, setPrefix, *setIn.WorkoutExerciseID, slotID)
-				}
-			}
-			setIndex := int64(j)
-			if setIn.SetIndex != nil {
-				if *setIn.SetIndex < 0 {
-					return nil, fmt.Errorf("%s: invalid %sset_index %d: want at least 0", tool, setPrefix, *setIn.SetIndex)
-				}
-				setIndex = *setIn.SetIndex
-			}
-			setType := models.SetTypeWorking
-			if setIn.SetType != nil && strings.TrimSpace(*setIn.SetType) != "" {
-				setType = *setIn.SetType
-				if err := checkWriteEnum(tool, setPrefix+"set_type", setType, writeSetTypes); err != nil {
-					return nil, err
-				}
-			}
-			if err := checkMinFloat64(tool, setPrefix+"weight_kg", setIn.WeightKg, 0); err != nil {
-				return nil, err
-			}
-			if err := checkMinInt64(tool, setPrefix+"reps", setIn.Reps, 0); err != nil {
-				return nil, err
-			}
-			if err := checkMinFloat64(tool, setPrefix+"rir", setIn.RIR, 0); err != nil {
+			setParent, err := optionalParentPatch(tool, setPrefix+"workout_exercise_id", setIn.WorkoutExerciseID)
+			if err != nil {
 				return nil, err
 			}
 			completedAt, err := parseWriteOptionalTime(tool, setPrefix+"completed_at", setIn.CompletedAt)
 			if err != nil {
 				return nil, err
 			}
-			setClientUpdatedAt, err := parseWriteTime(tool, setPrefix+"client_updated_at", setIn.ClientUpdatedAt, now)
+			setClientUpdatedAt, err := optionalClientTime(tool, setPrefix+"client_updated_at", setIn.ClientUpdatedAt, now)
 			if err != nil {
 				return nil, err
 			}
-			converted.Sets = append(converted.Sets, workoutsvc.SetInput{
+			sets = append(sets, planauthoring.SetPatch{
 				ID:                setID,
-				WorkoutExerciseID: slotID,
-				SetIndex:          setIndex,
-				SetType:           setType,
+				WorkoutExerciseID: setParent,
+				SetIndex:          setIn.SetIndex,
+				SetType:           setIn.SetType,
 				WeightKg:          setIn.WeightKg,
 				Reps:              setIn.Reps,
 				RIR:               setIn.RIR,
@@ -1270,73 +944,48 @@ func convertExercisesWrite(tool string, list []exerciseWriteInput, workoutID uui
 				ClientUpdatedAt:   setClientUpdatedAt,
 			})
 		}
-		out = append(out, converted)
+		out = append(out, planauthoring.ExercisePatch{
+			ID:              slotID,
+			WorkoutID:       parentID,
+			ExerciseID:      exerciseID,
+			OrderIndex:      ex.OrderIndex,
+			SupersetGroup:   ex.SupersetGroup,
+			TargetSets:      ex.TargetSets,
+			TargetRepMin:    ex.TargetRepMin,
+			TargetRepMax:    ex.TargetRepMax,
+			TargetRIR:       ex.TargetRIR,
+			RestSec:         ex.RestSec,
+			Sets:            sets,
+			ClientUpdatedAt: clientUpdatedAt,
+		})
 	}
 
 	return out, nil
 }
 
-func convertStepsWrite(tool string, list []stepWriteInput, workoutID uuid.UUID, now time.Time) ([]workoutsvc.StepInput, error) {
-	out := make([]workoutsvc.StepInput, 0, len(list))
-	seen := map[string]bool{}
+func stepPatches(tool string, list []stepWriteInput, now time.Time) ([]planauthoring.StepPatch, error) {
+	out := make([]planauthoring.StepPatch, 0, len(list))
 	for i, step := range list {
 		prefix := fmt.Sprintf("workout.endurance_steps.%d.", i)
-		if seen[step.ID] {
-			return nil, fmt.Errorf("%s: invalid %sid %q: id is duplicated", tool, prefix, step.ID)
-		}
-		seen[step.ID] = true
 		stepID, err := parseToolUUID(tool, prefix+"id", step.ID)
 		if err != nil {
 			return nil, err
 		}
-		if step.WorkoutID != nil && strings.TrimSpace(*step.WorkoutID) != "" {
-			parentID, err := parseToolUUID(tool, prefix+"workout_id", *step.WorkoutID)
-			if err != nil {
-				return nil, err
-			}
-			if parentID != workoutID {
-				return nil, fmt.Errorf("%s: invalid %sworkout_id %q: want the containing workout %s", tool, prefix, *step.WorkoutID, workoutID)
-			}
-		}
-		stepIndex := int64(i)
-		if step.StepIndex != nil {
-			if *step.StepIndex < 0 {
-				return nil, fmt.Errorf("%s: invalid %sstep_index %d: want at least 0", tool, prefix, *step.StepIndex)
-			}
-			stepIndex = *step.StepIndex
-		}
-		if err := checkWriteEnum(tool, prefix+"step_type", step.StepType, writeStepTypes); err != nil {
-			return nil, err
-		}
-		if err := checkWriteEnum(tool, prefix+"target_type", step.TargetType, writeTargetTypes); err != nil {
-			return nil, err
-		}
-		if step.TargetValue == nil {
-			return nil, fmt.Errorf("%s: invalid %starget_value: want a number (seconds for time steps, metres for distance steps)", tool, prefix)
-		}
-		if err := checkMinFloat64(tool, prefix+"target_value", step.TargetValue, 0); err != nil {
-			return nil, err
-		}
-		if err := checkMinInt64(tool, prefix+"pace_min_sec_km", step.PaceMinSecKm, 0); err != nil {
-			return nil, err
-		}
-		if err := checkMinInt64(tool, prefix+"pace_max_sec_km", step.PaceMaxSecKm, 0); err != nil {
-			return nil, err
-		}
-		if step.PaceMinSecKm != nil && step.PaceMaxSecKm != nil && *step.PaceMaxSecKm < *step.PaceMinSecKm {
-			return nil, fmt.Errorf("%s: invalid %space_max_sec_km %d: want at least pace_min_sec_km %d", tool, prefix, *step.PaceMaxSecKm, *step.PaceMinSecKm)
-		}
-		clientUpdatedAt, err := parseWriteTime(tool, prefix+"client_updated_at", step.ClientUpdatedAt, now)
+		parentID, err := optionalParentPatch(tool, prefix+"workout_id", step.WorkoutID)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, workoutsvc.StepInput{
+		clientUpdatedAt, err := optionalClientTime(tool, prefix+"client_updated_at", step.ClientUpdatedAt, now)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, planauthoring.StepPatch{
 			ID:              stepID,
-			WorkoutID:       workoutID,
-			StepIndex:       stepIndex,
+			WorkoutID:       parentID,
+			StepIndex:       step.StepIndex,
 			StepType:        step.StepType,
 			TargetType:      step.TargetType,
-			TargetValue:     *step.TargetValue,
+			TargetValue:     step.TargetValue,
 			PaceMinSecKm:    step.PaceMinSecKm,
 			PaceMaxSecKm:    step.PaceMaxSecKm,
 			HRZone:          step.HRZone,
@@ -1347,58 +996,26 @@ func convertStepsWrite(tool string, list []stepWriteInput, workoutID uuid.UUID, 
 	return out, nil
 }
 
-func convertLegsWrite(tool string, list []legWriteInput, workoutID uuid.UUID, now time.Time) ([]workoutsvc.LegInput, error) {
-	out := make([]workoutsvc.LegInput, 0, len(list))
-	seen := map[string]bool{}
+func legPatches(tool string, list []legWriteInput, now time.Time) ([]planauthoring.LegPatch, error) {
+	out := make([]planauthoring.LegPatch, 0, len(list))
 	for i, leg := range list {
 		prefix := fmt.Sprintf("workout.brick_legs.%d.", i)
-		if seen[leg.ID] {
-			return nil, fmt.Errorf("%s: invalid %sid %q: id is duplicated", tool, prefix, leg.ID)
-		}
-		seen[leg.ID] = true
 		legID, err := parseToolUUID(tool, prefix+"id", leg.ID)
 		if err != nil {
 			return nil, err
 		}
-		if leg.WorkoutID != nil && strings.TrimSpace(*leg.WorkoutID) != "" {
-			parentID, err := parseToolUUID(tool, prefix+"workout_id", *leg.WorkoutID)
-			if err != nil {
-				return nil, err
-			}
-			if parentID != workoutID {
-				return nil, fmt.Errorf("%s: invalid %sworkout_id %q: want the containing workout %s", tool, prefix, *leg.WorkoutID, workoutID)
-			}
-		}
-		legIndex := int64(i)
-		if leg.LegIndex != nil {
-			legIndex = *leg.LegIndex
-		}
-		if err := checkWriteEnum(tool, prefix+"discipline", leg.Discipline, writeLegDisciplines); err != nil {
-			return nil, err
-		}
-		switch legIndex {
-		case 0:
-			if leg.Discipline != models.DisciplineBike {
-				return nil, fmt.Errorf("%s: invalid %sdiscipline %q: want bike for leg_index 0", tool, prefix, leg.Discipline)
-			}
-		case 1:
-			if leg.Discipline != models.DisciplineRun {
-				return nil, fmt.Errorf("%s: invalid %sdiscipline %q: want run for leg_index 1", tool, prefix, leg.Discipline)
-			}
-		default:
-			return nil, fmt.Errorf("%s: invalid %sleg_index %d: want 0 or 1 for a brick", tool, prefix, legIndex)
-		}
-		if err := checkMinInt64(tool, prefix+"transition_time_sec", leg.TransitionTimeSec, 0); err != nil {
-			return nil, err
-		}
-		clientUpdatedAt, err := parseWriteTime(tool, prefix+"client_updated_at", leg.ClientUpdatedAt, now)
+		parentID, err := optionalParentPatch(tool, prefix+"workout_id", leg.WorkoutID)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, workoutsvc.LegInput{
+		clientUpdatedAt, err := optionalClientTime(tool, prefix+"client_updated_at", leg.ClientUpdatedAt, now)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, planauthoring.LegPatch{
 			ID:                legID,
-			WorkoutID:         workoutID,
-			LegIndex:          legIndex,
+			WorkoutID:         parentID,
+			LegIndex:          leg.LegIndex,
 			Discipline:        leg.Discipline,
 			TransitionTimeSec: leg.TransitionTimeSec,
 			ClientUpdatedAt:   clientUpdatedAt,

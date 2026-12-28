@@ -38,9 +38,7 @@ struct ActiveRunView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(SyncEngine.self) private var syncEngine
-    @Environment(HealthKitHealthStore.self) private var healthKitStore
-    @AppStorage("health.exportEnabled") private var healthExportEnabled = false
-    @AppStorage("health.importEnabled") private var healthImportEnabled = false
+    @Environment(AppleHealth.self) private var appleHealth
     @Query(sort: \Shoe.name) private var shoes: [Shoe]
     @StateObject private var session: RunSession<ActivityKitRunActivityBackend>
     @AppStorage("voiceCuesEnabled") private var voiceCuesEnabled = true
@@ -370,9 +368,7 @@ struct ActiveRunView: View {
         do {
             _ = try await session.save(
                 rpe: rpe, shoeId: shoeId, context: modelContext,
-                sync: syncEngine, healthStore: healthKitStore,
-                healthImportEnabled: healthImportEnabled,
-                healthExportEnabled: healthExportEnabled)
+                sync: syncEngine, appleHealth: appleHealth)
         } catch {
             saveError = error.localizedDescription
         }
@@ -381,7 +377,7 @@ struct ActiveRunView: View {
 
 #Preview {
     ActiveRunView(workout: nil)
-        .environment(HealthKitHealthStore())
+        .environment(AppleHealth(store: HealthKitHealthStore()))
         .environment(SyncEngine(
             container: try! ToroSchema.makeContainer(inMemory: true),
             apiProvider: { nil }

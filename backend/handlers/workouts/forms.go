@@ -8,7 +8,6 @@ import (
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
-	"uuid"
 
 	"app/models"
 )
@@ -242,117 +241,6 @@ func (f *legForm) Rules() validation.Rules {
 		rule.Field(&f.TransitionTimeSec, rule.Min[int64](0)),
 		rule.Field(&f.ClientUpdatedAt, rule.Required, rule.DateTime),
 	)
-}
-
-// crossCheck reports structural problems validation rules cannot
-// see: embedded parent ids that disagree with their container,
-// duplicate child ids, and inverted ranges. Prefix is "" for the
-// workout aggregate, or "workout_exercises.{i}." style paths are
-// built relative to the enclosing payload.
-func crossCheckExercises(exercises []exerciseForm, workoutID *uuid.UUID, exercisePrefix func(i int) string) map[string][]string {
-	fields := map[string][]string{}
-	seenExercises := map[string]bool{}
-	seenSets := map[string]bool{}
-
-	for i, ex := range exercises {
-		prefix := exercisePrefix(i)
-		if seenExercises[ex.ID] {
-			fields[prefix+"id"] = []string{"The id field is duplicated."}
-		}
-		seenExercises[ex.ID] = true
-
-		if workoutID != nil {
-			if wid, err := uuid.Parse(ex.WorkoutID); err == nil && wid != *workoutID {
-				fields[prefix+"workout_id"] = []string{"The workout id field must match the parent workout id."}
-			}
-		}
-		if ex.TargetRepMin != nil && ex.TargetRepMax != nil && *ex.TargetRepMax < *ex.TargetRepMin {
-			fields[prefix+"target_rep_max"] = []string{"The target rep max field must be greater than or equal to the target rep min field."}
-		}
-
-		if ex.WorkoutSets == nil {
-			fields[prefix+"workout_sets"] = []string{"The workout sets field is required."}
-
-			continue
-		}
-		for j, set := range *ex.WorkoutSets {
-			setPrefix := fmt.Sprintf("%sworkout_sets.%d.", prefix, j)
-			if seenSets[set.ID] {
-				fields[setPrefix+"id"] = []string{"The id field is duplicated."}
-			}
-			seenSets[set.ID] = true
-			if exID, err := uuid.Parse(ex.ID); err == nil {
-				if parentID, err := uuid.Parse(set.WorkoutExerciseID); err == nil && parentID != exID {
-					fields[setPrefix+"workout_exercise_id"] = []string{"The workout exercise id field must match the parent exercise id."}
-				}
-			}
-		}
-	}
-
-	return fields
-}
-
-func crossCheckSteps(steps []stepForm, workoutID *uuid.UUID, prefixFor func(i int) string) map[string][]string {
-	fields := map[string][]string{}
-	seen := map[string]bool{}
-
-	for i, step := range steps {
-		prefix := prefixFor(i)
-		if seen[step.ID] {
-			fields[prefix+"id"] = []string{"The id field is duplicated."}
-		}
-		seen[step.ID] = true
-
-		if workoutID != nil {
-			if wid, err := uuid.Parse(step.WorkoutID); err == nil && wid != *workoutID {
-				fields[prefix+"workout_id"] = []string{"The workout id field must match the parent workout id."}
-			}
-		}
-		if step.PaceMinSecKm != nil && step.PaceMaxSecKm != nil && *step.PaceMaxSecKm < *step.PaceMinSecKm {
-			fields[prefix+"pace_max_sec_km"] = []string{"The pace max sec km field must be greater than or equal to the pace min sec km field."}
-		}
-	}
-
-	return fields
-}
-
-func crossCheckLegs(legs []legForm, workoutID *uuid.UUID, prefixFor func(i int) string) map[string][]string {
-	fields := map[string][]string{}
-	seen := map[string]bool{}
-
-	for i, leg := range legs {
-		prefix := prefixFor(i)
-		if seen[leg.ID] {
-			fields[prefix+"id"] = []string{"The id field is duplicated."}
-		}
-		seen[leg.ID] = true
-
-		if workoutID != nil {
-			if wid, err := uuid.Parse(leg.WorkoutID); err == nil && wid != *workoutID {
-				fields[prefix+"workout_id"] = []string{"The workout id field must match the parent workout id."}
-			}
-		}
-		// A brick is a bike leg (index 0) followed by a run leg
-		// (index 1); the service re-checks the final live rows
-		// after reconciliation, this catches the payload case
-		// with a precise field path.
-		if leg.LegIndex != nil {
-			switch *leg.LegIndex {
-			case 0:
-				if leg.Discipline != models.DisciplineBike {
-					fields[prefix+"discipline"] = []string{"The discipline field must be bike for leg_index 0."}
-				}
-			case 1:
-				if leg.Discipline != models.DisciplineRun {
-					fields[prefix+"discipline"] = []string{"The discipline field must be run for leg_index 1."}
-				}
-			default:
-				fields[prefix+"leg_index"] = []string{"The leg index field must be 0 or 1 for a brick."}
-			}
-		}
-	}
-
-	return fields
 }
 
 func mergeFields(dst, src map[string][]string) map[string][]string {

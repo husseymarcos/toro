@@ -120,8 +120,8 @@ private struct RunStepDraftEditor: View {
 /// Builds or edits one planned run (#44): title and date, ordered
 /// step blocks (add, reorder with the chevrons, remove), and repeat
 /// blocks that expand into ordered `endurance_steps` on save.
-/// Saving writes the SwiftData graph, enqueues one workout upsert
-/// in the outbox (ADR-0001), and kicks a sync, so the run works
+/// Saving commits the SwiftData graph and its single workout
+/// upsert atomically (ADR-0001) and kicks a sync, so the run works
 /// offline and round-trips through the API when back online.
 struct RunBuilderView: View {
     @Environment(\.modelContext) private var modelContext
@@ -334,43 +334,20 @@ struct RunBuilderView: View {
         let dto = builder.makeWorkout(
             id: existing?.id ?? UUID(), now: now, prior: existing
         )
+        let isNew = existing == nil
         do {
-            if existing == nil {
-                let workout = Workout(dto: dto)
-                modelContext.insert(workout)
-                for step in workout.enduranceSteps ?? [] {
-                    modelContext.insert(step)
+            try syncEngine.commit(in: modelContext, triggerSync: true) {
+                context, stager in
+                if isNew {
+                    RunBuilderStore.insertNew(dto, in: context)
+                } else {
+                    try RunBuilderStore.applyEdit(dto, in: context)
                 }
-            } else {
-                try persistEdit(dto)
+                try stager.upsert(dto)
             }
-            try modelContext.save()
-            try syncEngine.enqueue(dto)
-            Task { await syncEngine.syncNow() }
             dismiss()
         } catch {
             saveError = "Could not save the run: \(error.localizedDescription)"
-        }
-    }
-
-    private func persistEdit(_ dto: WorkoutDTO) throws {
-        let workoutID = dto.id
-        let storedSteps = try modelContext.fetch(FetchDescriptor<EnduranceStepRecord>(
-            predicate: #Predicate { $0.workoutId == workoutID }
-        ))
-        let existingIDs = Set(storedSteps.map(\.id))
-        guard let stored = try modelContext.fetch(FetchDescriptor<Workout>(
-            predicate: #Predicate { $0.id == workoutID }
-        )).first else {
-            throw CocoaError(.fileNoSuchFile)
-        }
-        stored.apply(dto: dto)
-        for step in stored.enduranceSteps ?? [] where !existingIDs.contains(step.id) {
-            modelContext.insert(step)
-        }
-        let keptIDs = Set(dto.enduranceSteps.map(\.id))
-        for step in storedSteps where !keptIDs.contains(step.id) {
-            modelContext.delete(step)
         }
     }
 }

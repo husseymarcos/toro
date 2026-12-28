@@ -7,11 +7,11 @@
 // the save is a JSON POST under the session guard because the
 // editor edits nested state client-side and needs the guardrail
 // verdict (422 with violations) without losing that state to a
-// redirect. The save pre-flights the coaching guardrails over the
-// whole proposed block before writing anything, so a blocked save
-// persists nothing; the per-write service checks then run again
-// as the backstop while the block and its workouts persist
-// through the same services the REST API and MCP tools use.
+// redirect. The save itself is one call into the planauthoring
+// service, which persists the block, its workouts, and its
+// deletions atomically with a single guardrail pass over the
+// reconciled block — the same module the REST workout endpoints
+// and the MCP write tools use.
 package plans
 
 import (
@@ -21,7 +21,6 @@ import (
 	"strconv"
 	"strings"
 
-	"go.laravel.com/date"
 	"go.laravel.com/inertia"
 	"go.laravel.com/web"
 	"uuid"
@@ -29,7 +28,7 @@ import (
 	"app/models"
 	"app/services"
 	exercisesvc "app/services/exercises"
-	"app/services/guardrails"
+	"app/services/planauthoring"
 	"app/services/trainingblocks"
 	workoutsvc "app/services/workouts"
 )
@@ -141,13 +140,13 @@ func Edit(r *web.Request) *web.Response {
 	})
 }
 
-// Save persists the editor's whole-plan payload: the block, every
-// planned workout in it, and the workouts the editor deleted.
-// Guardrail errors block the save before anything is written
-// (422 guardrail_violation with human-readable messages); with an
-// override_reason the same payload saves and the reason rides
-// along to each service write, suppressing its backstop check the
-// same way it suppressed the pre-flight.
+// Save persists the editor's whole-plan payload through the
+// planauthoring service: the block, every planned workout in it,
+// and the workouts the editor deleted, atomically in one
+// transaction. Guardrail errors block the save (422
+// guardrail_violation with human-readable messages) and persist
+// nothing; with an override_reason the same payload saves and
+// the reason is recorded in each written workout's notes.
 func Save(r *web.Request) *web.Response {
 	id, ok := pathID(r)
 	if !ok {
@@ -171,17 +170,13 @@ func Save(r *web.Request) *web.Response {
 		})
 	}
 
-	fields := crossCheckPayload(form, id)
-
-	focus := optionalString(form.Block.DisciplineFocus)
-	if focus != nil && !slices.Contains(disciplines, *focus) {
-		fields["block.discipline_focus"] = []string{"The selected discipline focus is invalid."}
-	}
+	// Decode errors (dates, UUIDs) accumulate into one
+	// validation response, as the cross-checks used to; the
+	// module's structural/reference checks run after, in
+	// SaveBlock.
+	fields := map[string][]string{}
 	startDate := parseOptionalDate(form.Block.StartDate, "block.start_date", fields)
 	endDate := parseOptionalDate(form.Block.EndDate, "block.end_date", fields)
-	if startDate != nil && endDate != nil && endDate.Before(*startDate) {
-		fields["block.end_date"] = []string{"The end date field must be after or on the start date field."}
-	}
 
 	overrideReason := ""
 	if form.OverrideReason != nil {
@@ -190,45 +185,21 @@ func Save(r *web.Request) *web.Response {
 
 	inputs := make([]workoutsvc.WorkoutInput, 0, len(form.Workouts))
 	for i, w := range form.Workouts {
-		inputs = append(inputs, workoutServiceInput(w, workoutsPrefix(i), id, overrideReason, fields))
-	}
-	if len(fields) > 0 {
-		return validationFailed(fields)
-	}
-
-	// Reference checks run before any write so a bad library or
-	// shoe id fails the whole save, not half of it.
-	if resp := checkSavedRefs(r, inputs, form.DeletedWorkoutIDs, id); resp != nil {
-		return resp
+		inputs = append(inputs, workoutServiceInput(w, workoutsPrefix(i), fields))
 	}
 
 	deletedIDs := make([]uuid.UUID, 0, len(form.DeletedWorkoutIDs))
 	for _, raw := range form.DeletedWorkoutIDs {
-		deletedID, _ := uuid.Parse(raw)
+		deletedID, err := uuid.Parse(raw)
+		if err != nil {
+			fields["deleted_workout_ids"] = []string{"The deleted workout ids field must contain valid UUIDs."}
+
+			continue
+		}
 		deletedIDs = append(deletedIDs, deletedID)
 	}
-
-	violations, err := checkProposed(r, inputs, deletedIDs, id, startDate, endDate)
-	if err != nil {
-		return fail(err)
-	}
-	if errs := guardrails.Errors(violations); len(errs) > 0 && overrideReason == "" {
-		return guardrailViolation(errs)
-	}
-
-	blockRow, created, warnings, err := services.From(r).TrainingBlocks.Upsert(r, trainingblocks.Input{
-		ID:              id,
-		Name:            form.Block.Name,
-		Goal:            optionalString(form.Block.Goal),
-		DisciplineFocus: focus,
-		StartDate:       startDate,
-		EndDate:         endDate,
-		Status:          form.Block.Status,
-		ClientUpdatedAt: form.Block.ClientUpdatedAt,
-		OverrideReason:  overrideReason,
-	})
-	if err != nil {
-		return fail(err)
+	if len(fields) > 0 {
+		return validationFailed(fields)
 	}
 
 	sorted := slices.Clone(inputs)
@@ -249,35 +220,31 @@ func Save(r *web.Request) *web.Response {
 		return strings.Compare(a.ID.String(), b.ID.String())
 	})
 
-	savedIDs := make([]uuid.UUID, 0, len(sorted))
-	for _, in := range sorted {
-		if _, _, writeWarnings, err := services.From(r).Workouts.UpsertWorkout(r, in); err != nil {
-			return fail(err)
-		} else {
-			warnings = mergeWarnings(warnings, writeWarnings)
-		}
-		savedIDs = append(savedIDs, in.ID)
-	}
-
-	if len(deletedIDs) > 0 {
-		at := form.Block.ClientUpdatedAt
-
-		for _, deletedID := range deletedIDs {
-			if _, err := services.From(r).Workouts.DeleteWorkout(r, deletedID, &at); err != nil {
-				return fail(err)
-			}
-		}
-	}
-
-	if warnings == nil {
-		warnings = []guardrails.Violation{}
+	result, err := services.From(r).PlanAuthoring.SaveBlock(r, planauthoring.BlockSave{
+		Block: trainingblocks.Input{
+			ID:              id,
+			Name:            form.Block.Name,
+			Goal:            optionalString(form.Block.Goal),
+			DisciplineFocus: optionalString(form.Block.DisciplineFocus),
+			StartDate:       startDate,
+			EndDate:         endDate,
+			Status:          form.Block.Status,
+			ClientUpdatedAt: form.Block.ClientUpdatedAt,
+		},
+		Workouts:       sorted,
+		DeletedIDs:     deletedIDs,
+		DeleteAt:       &form.Block.ClientUpdatedAt,
+		OverrideReason: overrideReason,
+	})
+	if err != nil {
+		return fail(err)
 	}
 
 	return web.JSON(saveResponse{
-		Block:             blockView(blockRow),
-		Created:           created,
-		SavedWorkoutIDs:   savedIDs,
-		GuardrailWarnings: warnings,
+		Block:             blockView(result.Block),
+		Created:           result.Created,
+		SavedWorkoutIDs:   result.SavedIDs,
+		GuardrailWarnings: result.Warnings,
 	})
 }
 
@@ -340,122 +307,4 @@ func sortWorkouts(rows []models.Workout) {
 
 		return strings.Compare(a.Title, b.Title)
 	})
-}
-
-// checkSavedRefs verifies every foreign reference in the payload
-// names a real row (and deletions belong to this block) before
-// the save writes anything. It returns a 400 response on failure.
-func checkSavedRefs(r *web.Request, inputs []workoutsvc.WorkoutInput, deletedRaw []string, blockID uuid.UUID) *web.Response {
-	fields := map[string][]string{}
-
-	for i, in := range inputs {
-		for j, ex := range in.Exercises {
-			if _, err := services.From(r).Exercises.Get(r, ex.ExerciseID); err != nil {
-				fields[workoutsPrefix(i)+"workout_exercises."+strconv.Itoa(j)+".exercise_id"] =
-					[]string{"The selected exercise id is invalid."}
-			}
-		}
-		if in.ShoeID != nil {
-			if _, err := services.From(r).Shoes.Get(r, *in.ShoeID); err != nil {
-				fields[workoutsPrefix(i)+"shoe_id"] = []string{"The selected shoe id is invalid."}
-			}
-		}
-	}
-
-	for _, raw := range deletedRaw {
-		deletedID, err := uuid.Parse(raw)
-		if err != nil {
-			continue // crossCheckPayload already reported it.
-		}
-		row, err := services.From(r).Workouts.Get(r, deletedID)
-		if err != nil {
-			fields["deleted_workout_ids"] = []string{"The selected deleted workout id is invalid."}
-
-			continue
-		}
-		if row.BlockID == nil || *row.BlockID != blockID {
-			fields["deleted_workout_ids"] = []string{"The selected deleted workout id does not belong to this block."}
-		}
-	}
-
-	if len(fields) > 0 {
-		return validationFailed(fields)
-	}
-
-	return nil
-}
-
-// checkProposed runs the guardrails pre-flight over the proposed
-// block plan converted from the save inputs.
-func checkProposed(r *web.Request, inputs []workoutsvc.WorkoutInput, deletedIDs []uuid.UUID, blockID uuid.UUID, startDate, endDate *date.Date) ([]guardrails.Violation, error) {
-	ids := make([]uuid.UUID, 0)
-	for _, in := range inputs {
-		for _, ex := range in.Exercises {
-			ids = append(ids, ex.ExerciseID)
-		}
-	}
-	muscles, err := guardrails.ExerciseMuscles(r, ids)
-	if err != nil {
-		return nil, err
-	}
-
-	plan := make([]guardrails.Workout, 0, len(inputs))
-	for _, in := range inputs {
-		steps := make([]guardrails.Step, 0, len(in.Steps))
-		for _, step := range in.Steps {
-			steps = append(steps, guardrails.Step{
-				ID:           step.ID,
-				StepType:     step.StepType,
-				TargetType:   step.TargetType,
-				TargetValue:  step.TargetValue,
-				PaceMinSecKm: step.PaceMinSecKm,
-				PaceMaxSecKm: step.PaceMaxSecKm,
-			})
-		}
-		exercises := make([]guardrails.Exercise, 0, len(in.Exercises))
-		for _, ex := range in.Exercises {
-			dto := guardrails.Exercise{SlotID: ex.ID, TargetSets: ex.TargetSets, SetCount: len(ex.Sets)}
-			if library, ok := muscles[ex.ExerciseID]; ok {
-				dto.PrimaryMuscle = library.PrimaryMuscle
-				if library.SecondaryMuscles != nil {
-					dto.SecondaryMuscles = library.SecondaryMuscles.V
-				}
-			}
-			exercises = append(exercises, dto)
-		}
-		plan = append(plan, guardrails.Workout{
-			ID:            in.ID,
-			BlockID:       &blockID,
-			Discipline:    in.Discipline,
-			ScheduledDate: in.ScheduledDate,
-			Steps:         steps,
-			Exercises:     exercises,
-		})
-	}
-
-	return services.From(r).TrainingBlocks.CheckProposedBlock(r, blockID, startDate, endDate, plan, deletedIDs)
-}
-
-func mergeWarnings(dst, src []guardrails.Violation) []guardrails.Violation {
-	seen := map[string]bool{}
-	for _, v := range dst {
-		seen[warningKey(v)] = true
-	}
-	for _, v := range src {
-		if !seen[warningKey(v)] {
-			seen[warningKey(v)] = true
-			dst = append(dst, v)
-		}
-	}
-
-	return dst
-}
-
-func warningKey(v guardrails.Violation) string {
-	ids := make([]string, 0, len(v.WorkoutIDs))
-	for _, id := range v.WorkoutIDs {
-		ids = append(ids, id.String())
-	}
-
-	return v.Rule + "|" + v.Severity + "|" + v.Message + "|" + strings.Join(ids, ",")
 }

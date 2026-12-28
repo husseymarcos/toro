@@ -5,6 +5,7 @@ import (
 	"uuid"
 
 	"app/services"
+	"app/services/planauthoring"
 )
 
 // Standalone child endpoints: the same per-row last-write-wins
@@ -63,9 +64,9 @@ func UpsertExercise(r *web.Request) *web.Response {
 	}
 
 	fields := unknownExerciseFields(r)
-	fields = mergeFields(fields, crossCheckExercises([]exerciseForm{form}, nil, func(int) string {
-		return ""
-	}))
+	if form.WorkoutSets == nil {
+		fields["workout_sets"] = []string{"The workout sets field is required."}
+	}
 	if len(fields) > 0 {
 		return validationFailed(fields)
 	}
@@ -74,6 +75,9 @@ func UpsertExercise(r *web.Request) *web.Response {
 	in := exerciseInput(form, "", convFields)
 	if len(convFields) > 0 {
 		return validationFailed(convFields)
+	}
+	if vfields := planauthoring.ValidateExerciseInput(in, ""); len(vfields) > 0 {
+		return validationFailed(vfields)
 	}
 
 	row, created, warnings, err := services.From(r).Workouts.UpsertExercise(r, in)

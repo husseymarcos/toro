@@ -9,10 +9,13 @@ import (
 	workoutsvc "app/services/workouts"
 )
 
-// Conversion from validated save forms to service inputs, plus the
+// Conversion from validated save forms to service inputs. The
 // structural cross-checks validation rules cannot see (parent id
-// agreement, duplicate ids, inverted ranges). Field paths are
-// rooted at the save payload: workouts.{i}.workout_exercises.{j}...
+// agreement, duplicate ids, inverted ranges) live in the
+// planauthoring service; this file only decodes wire strings
+// (UUIDs, dates) into typed inputs. Field paths for decode
+// failures are rooted at the save payload:
+// workouts.{i}.workout_exercises.{j}...
 
 // parseUUID parses a required UUID, recording a field error on
 // failure (the rules already checked the format, so this is a
@@ -68,158 +71,6 @@ func float64Value(v *float64) float64 {
 	}
 
 	return *v
-}
-
-// crossCheckPayload reports structural problems across the whole
-// save payload. blockID is the path id every workout belongs to.
-func crossCheckPayload(form saveForm, blockID uuid.UUID) map[string][]string {
-	fields := map[string][]string{}
-	seenWorkouts := map[string]bool{}
-	seenDeleted := map[string]bool{}
-
-	for _, raw := range form.DeletedWorkoutIDs {
-		if _, err := uuid.Parse(raw); err != nil {
-			fields["deleted_workout_ids"] = []string{"The deleted workout ids field must contain valid UUIDs."}
-		}
-		if seenDeleted[raw] {
-			fields["deleted_workout_ids"] = []string{"The deleted workout ids field is duplicated."}
-		}
-		seenDeleted[raw] = true
-	}
-
-	for i, w := range form.Workouts {
-		prefix := fmt.Sprintf("workouts.%d.", i)
-		if seenWorkouts[w.ID] {
-			fields[prefix+"id"] = []string{"The id field is duplicated."}
-		}
-		seenWorkouts[w.ID] = true
-		if seenDeleted[w.ID] {
-			fields[prefix+"id"] = []string{"The id field is also listed in deleted_workout_ids."}
-		}
-		if w.BlockID != nil && *w.BlockID != "" {
-			if wid, err := uuid.Parse(*w.BlockID); err == nil && wid != blockID {
-				fields[prefix+"block_id"] = []string{"The block id field must match the block being saved."}
-			}
-		}
-		// Absent nested arrays reconcile as empty lists in the
-		// web save (the editor always sends both, possibly
-		// empty); required-ness is not enforced here.
-		if w.WorkoutExercises != nil {
-			mergeFields(fields, crossCheckExercises(*w.WorkoutExercises, w.ID, prefix+"workout_exercises."))
-		}
-		if w.EnduranceSteps != nil {
-			mergeFields(fields, crossCheckSteps(*w.EnduranceSteps, w.ID, prefix+"endurance_steps."))
-		}
-		if w.BrickLegs != nil {
-			mergeFields(fields, crossCheckLegs(*w.BrickLegs, w.ID, prefix+"brick_legs."))
-		}
-	}
-
-	return fields
-}
-
-func crossCheckExercises(exercises []exerciseForm, workoutRawID string, prefix string) map[string][]string {
-	fields := map[string][]string{}
-	seenExercises := map[string]bool{}
-	seenSets := map[string]bool{}
-	workoutID, workoutErr := uuid.Parse(workoutRawID)
-
-	for i, ex := range exercises {
-		exPrefix := fmt.Sprintf("%s%d.", prefix, i)
-		if seenExercises[ex.ID] {
-			fields[exPrefix+"id"] = []string{"The id field is duplicated."}
-		}
-		seenExercises[ex.ID] = true
-		if workoutErr == nil {
-			if wid, err := uuid.Parse(ex.WorkoutID); err == nil && wid != workoutID {
-				fields[exPrefix+"workout_id"] = []string{"The workout id field must match the parent workout id."}
-			}
-		}
-		if ex.TargetRepMin != nil && ex.TargetRepMax != nil && *ex.TargetRepMax < *ex.TargetRepMin {
-			fields[exPrefix+"target_rep_max"] = []string{"The target rep max field must be greater than or equal to the target rep min field."}
-		}
-		if ex.WorkoutSets != nil {
-			for j, set := range *ex.WorkoutSets {
-				setPrefix := fmt.Sprintf("%sworkout_sets.%d.", exPrefix, j)
-				if seenSets[set.ID] {
-					fields[setPrefix+"id"] = []string{"The id field is duplicated."}
-				}
-				seenSets[set.ID] = true
-				if exID, err := uuid.Parse(ex.ID); err == nil {
-					if parentID, err := uuid.Parse(set.WorkoutExerciseID); err == nil && parentID != exID {
-						fields[setPrefix+"workout_exercise_id"] = []string{"The workout exercise id field must match the parent exercise id."}
-					}
-				}
-			}
-		}
-	}
-
-	return fields
-}
-
-func crossCheckSteps(steps []stepForm, workoutRawID string, prefix string) map[string][]string {
-	fields := map[string][]string{}
-	seen := map[string]bool{}
-	workoutID, workoutErr := uuid.Parse(workoutRawID)
-
-	for i, step := range steps {
-		stepPrefix := fmt.Sprintf("%s%d.", prefix, i)
-		if seen[step.ID] {
-			fields[stepPrefix+"id"] = []string{"The id field is duplicated."}
-		}
-		seen[step.ID] = true
-		if workoutErr == nil {
-			if wid, err := uuid.Parse(step.WorkoutID); err == nil && wid != workoutID {
-				fields[stepPrefix+"workout_id"] = []string{"The workout id field must match the parent workout id."}
-			}
-		}
-		if step.PaceMinSecKm != nil && step.PaceMaxSecKm != nil && *step.PaceMaxSecKm < *step.PaceMinSecKm {
-			fields[stepPrefix+"pace_max_sec_km"] = []string{"The pace max sec km field must be greater than or equal to the pace min sec km field."}
-		}
-	}
-
-	return fields
-}
-
-func crossCheckLegs(legs []legForm, workoutRawID string, prefix string) map[string][]string {
-	fields := map[string][]string{}
-	seen := map[string]bool{}
-	workoutID, workoutErr := uuid.Parse(workoutRawID)
-
-	for i, leg := range legs {
-		legPrefix := fmt.Sprintf("%s%d.", prefix, i)
-		if seen[leg.ID] {
-			fields[legPrefix+"id"] = []string{"The id field is duplicated."}
-		}
-		seen[leg.ID] = true
-		if workoutErr == nil {
-			if wid, err := uuid.Parse(leg.WorkoutID); err == nil && wid != workoutID {
-				fields[legPrefix+"workout_id"] = []string{"The workout id field must match the parent workout id."}
-			}
-		}
-		if leg.LegIndex != nil {
-			switch *leg.LegIndex {
-			case 0:
-				if leg.Discipline != "bike" {
-					fields[legPrefix+"discipline"] = []string{"The discipline field must be bike for leg_index 0."}
-				}
-			case 1:
-				if leg.Discipline != "run" {
-					fields[legPrefix+"discipline"] = []string{"The discipline field must be run for leg_index 1."}
-				}
-			default:
-				fields[legPrefix+"leg_index"] = []string{"The leg index field must be 0 or 1 for a brick."}
-			}
-		}
-	}
-
-	return fields
-}
-
-func mergeFields(dst, src map[string][]string) {
-	for key, messages := range src {
-		dst[key] = messages
-	}
 }
 
 func setInput(f setForm, fieldPrefix string, fields map[string][]string) workoutsvc.SetInput {
@@ -287,9 +138,11 @@ func legInput(f legForm, fieldPrefix string, fields map[string][]string) workout
 }
 
 // workoutServiceInput converts one payload workout. The block id
-// is forced to the block being saved: the endpoint path owns that
-// relationship, whatever the payload carried.
-func workoutServiceInput(f workoutForm, prefix string, blockID uuid.UUID, overrideReason string, fields map[string][]string) workoutsvc.WorkoutInput {
+// is carried through as sent (usually absent): the planauthoring
+// service owns the relationship, defaulting it to the block being
+// saved and rejecting a conflicting one, and owns the override
+// reason and its audit note.
+func workoutServiceInput(f workoutForm, prefix string, fields map[string][]string) workoutsvc.WorkoutInput {
 	exercises := []workoutsvc.ExerciseInput{}
 	if f.WorkoutExercises != nil {
 		for i, ex := range *f.WorkoutExercises {
@@ -313,7 +166,7 @@ func workoutServiceInput(f workoutForm, prefix string, blockID uuid.UUID, overri
 
 	return workoutsvc.WorkoutInput{
 		ID:             id,
-		BlockID:        &blockID,
+		BlockID:        parseOptionalUUID(f.BlockID, prefix+"block_id", fields),
 		Discipline:     f.Discipline,
 		Title:          f.Title,
 		ScheduledDate:  parseOptionalDate(f.ScheduledDate, prefix+"scheduled_date", fields),
@@ -342,6 +195,5 @@ func workoutServiceInput(f workoutForm, prefix string, blockID uuid.UUID, overri
 		Steps:           steps,
 		Legs:            legs,
 		LegsPresent:     f.BrickLegs != nil,
-		OverrideReason:  overrideReason,
 	}
 }
