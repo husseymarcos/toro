@@ -22,6 +22,7 @@ import (
 	"uuid"
 
 	"app/models"
+	"app/services/syncstore"
 )
 
 // ErrNotFound means no feedback item exists with the given id. The
@@ -125,109 +126,51 @@ type ListFilters struct {
 // soft-deleted row, a strictly newer write restores it. The boolean
 // result reports whether a new row was created.
 func (s *Service) Upsert(ctx context.Context, in Input) (models.FeedbackItem, bool, error) {
-	in.ClientUpdatedAt = normalizeTime(ctx, in.ClientUpdatedAt)
-
-	var (
-		row     models.FeedbackItem
-		created bool
-	)
-
-	// Two concurrent first writes can both miss the locked re-read
-	// and race the insert; the loser rolls back on the duplicate
-	// key and retries once against the winner's row below.
-	for attempt := 0; ; attempt++ {
-		created = false
-		err := db.Transaction(ctx, func(ctx context.Context) error {
-			existing, err := lockItem(ctx, in.ID)
-			if err != nil {
-				if !db.IsNotFound(err) {
-					return err
-				}
-
-				row = models.FeedbackItem{
-					ID:              in.ID,
-					Category:        in.Category,
-					Message:         in.Message,
-					ScreenName:      in.ScreenName,
-					Context:         contextValue(in.Context),
-					ScreenshotPath:  in.ScreenshotPath,
-					Status:          in.Status,
-					GitHubIssueURL:  in.GitHubIssueURL,
-					ClientUpdatedAt: in.ClientUpdatedAt,
-				}
-				if err := model.Create(ctx, &row); err != nil {
-					if db.IsUniqueViolation(err) && attempt == 0 {
-						return errConcurrentInsert
-					}
-
-					return err
-				}
-
-				created = true
-
-				return nil
-			}
-
-			if !in.ClientUpdatedAt.After(existing.ClientUpdatedAt) {
-				row = existing
-
-				return nil
-			}
-
-			existing.Category = in.Category
-			existing.Message = in.Message
-			existing.ScreenName = in.ScreenName
-			existing.Context = contextValue(in.Context)
-			existing.ScreenshotPath = in.ScreenshotPath
-			existing.Status = in.Status
-			// The GitHub link is server-managed once mirroring has
-			// stored it: a newer client write that omits
-			// github_issue_url (the usual sync payload) must not
-			// clear it, or the next mirror would create a second
-			// GitHub issue. An explicit non-empty URL still wins.
-			if in.GitHubIssueURL != nil && *in.GitHubIssueURL != "" {
-				existing.GitHubIssueURL = in.GitHubIssueURL
-			}
-			existing.ClientUpdatedAt = in.ClientUpdatedAt
-			existing.DeletedAt = nil
-			if err := model.Save(ctx, &existing); err != nil {
-				return err
-			}
-
-			row = existing
-
-			return nil
-		})
-		if errors.Is(err, errConcurrentInsert) {
-			continue
-		}
-		if err != nil {
-			return models.FeedbackItem{}, false, err
-		}
-
-		// Automatic GitHub mirroring (FEEDBACK_AUTO_MIRROR_CATEGORIES)
-		// runs after the upsert commits, never inside its transaction;
-		// see maybeAutoMirror. A stale replay whose stored row
-		// still has no GitHub URL retries the mirror, which is safe
-		// because MirrorToGitHub is idempotent.
-		return s.maybeAutoMirror(ctx, row), created, nil
+	candidate := &models.FeedbackItem{
+		ID:              in.ID,
+		Category:        in.Category,
+		Message:         in.Message,
+		ScreenName:      in.ScreenName,
+		Context:         contextValue(in.Context),
+		ScreenshotPath:  in.ScreenshotPath,
+		Status:          in.Status,
+		GitHubIssueURL:  in.GitHubIssueURL,
+		ClientUpdatedAt: in.ClientUpdatedAt,
 	}
+
+	row, created, err := syncstore.Upsert(ctx, candidate, func(existing, candidate *models.FeedbackItem) {
+		existing.Category = candidate.Category
+		existing.Message = candidate.Message
+		existing.ScreenName = candidate.ScreenName
+		existing.Context = candidate.Context
+		existing.ScreenshotPath = candidate.ScreenshotPath
+		existing.Status = candidate.Status
+		// The GitHub link is server-managed once mirroring has
+		// stored it: a newer client write that omits
+		// github_issue_url (the usual sync payload) must not
+		// clear it, or the next mirror would create a second
+		// GitHub issue. An explicit non-empty URL still wins.
+		if candidate.GitHubIssueURL != nil && *candidate.GitHubIssueURL != "" {
+			existing.GitHubIssueURL = candidate.GitHubIssueURL
+		}
+	}, syncstore.UpsertOptions[models.FeedbackItem]{})
+	if err != nil {
+		return models.FeedbackItem{}, false, err
+	}
+
+	// Automatic GitHub mirroring (FEEDBACK_AUTO_MIRROR_CATEGORIES)
+	// runs after the upsert commits, never inside its transaction;
+	// see maybeAutoMirror. A stale replay whose stored row
+	// still has no GitHub URL retries the mirror, which is safe
+	// because MirrorToGitHub is idempotent.
+	return s.maybeAutoMirror(ctx, row), created, nil
 }
 
 // Get returns the feedback item with the given id, including a
 // soft-deleted row, so clients can reconcile local state against
 // tombstones.
 func (s *Service) Get(ctx context.Context, id uuid.UUID) (models.FeedbackItem, error) {
-	item, err := models.FindWithTrashed[models.FeedbackItem](ctx, id)
-	if err != nil {
-		if db.IsNotFound(err) {
-			return models.FeedbackItem{}, ErrNotFound
-		}
-
-		return models.FeedbackItem{}, err
-	}
-
-	return item, nil
+	return syncstore.Get[models.FeedbackItem](ctx, id, ErrNotFound)
 }
 
 // List returns feedback items ordered by updated_at, then id.
@@ -270,46 +213,7 @@ func (s *Service) List(ctx context.Context, filters ListFilters) ([]models.Feedb
 // tombstone keeps the original deleted_at while advancing
 // client_updated_at, so an intervening write cannot restore the row.
 func (s *Service) SoftDelete(ctx context.Context, id uuid.UUID, clientUpdatedAt *time.Time) (models.FeedbackItem, error) {
-	var row models.FeedbackItem
-
-	err := db.Transaction(ctx, func(ctx context.Context) error {
-		existing, err := lockItem(ctx, id)
-		if err != nil {
-			if db.IsNotFound(err) {
-				return ErrNotFound
-			}
-
-			return err
-		}
-
-		effective := normalizeTime(ctx, date.Now(ctx))
-		if clientUpdatedAt != nil {
-			effective = normalizeTime(ctx, *clientUpdatedAt)
-		}
-		if !effective.After(existing.ClientUpdatedAt) {
-			row = existing
-
-			return nil
-		}
-
-		values := db.Values{"client_updated_at": effective}
-		if existing.DeletedAt == nil {
-			now := normalizeTime(ctx, date.Now(ctx))
-			values["deleted_at"] = &now
-		}
-		if err := model.Update(ctx, &existing, values); err != nil {
-			return err
-		}
-
-		row = existing
-
-		return nil
-	})
-	if err != nil {
-		return models.FeedbackItem{}, err
-	}
-
-	return row, nil
+	return syncstore.SoftDelete[models.FeedbackItem, *models.FeedbackItem](ctx, id, clientUpdatedAt, ErrNotFound)
 }
 
 // Transition moves a live feedback item to status, following the
@@ -322,7 +226,7 @@ func (s *Service) Transition(ctx context.Context, id uuid.UUID, status string, c
 	var row models.FeedbackItem
 
 	err := db.Transaction(ctx, func(ctx context.Context) error {
-		existing, err := lockItem(ctx, id)
+		existing, err := syncstore.Lock[models.FeedbackItem](ctx, id)
 		if err != nil {
 			if db.IsNotFound(err) {
 				return ErrNotFound
@@ -334,10 +238,7 @@ func (s *Service) Transition(ctx context.Context, id uuid.UUID, status string, c
 			return ErrNotFound
 		}
 
-		effective := normalizeTime(ctx, date.Now(ctx))
-		if clientUpdatedAt != nil {
-			effective = normalizeTime(ctx, *clientUpdatedAt)
-		}
+		effective := syncstore.EffectiveTime(ctx, clientUpdatedAt)
 		if !effective.After(existing.ClientUpdatedAt) {
 			row = existing
 
@@ -393,7 +294,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, status, notes string
 	var row models.FeedbackItem
 
 	err := db.Transaction(ctx, func(ctx context.Context) error {
-		existing, err := lockItem(ctx, id)
+		existing, err := syncstore.Lock[models.FeedbackItem](ctx, id)
 		if err != nil {
 			if db.IsNotFound(err) {
 				return ErrNotFound
@@ -405,9 +306,9 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, status, notes string
 			return ErrNotFound
 		}
 
-		effective := normalizeTime(ctx, date.Now(ctx))
+		effective := syncstore.NormalizeTime(ctx, date.Now(ctx))
 		if clientUpdatedAt != nil {
-			effective = normalizeTime(ctx, *clientUpdatedAt)
+			effective = syncstore.NormalizeTime(ctx, *clientUpdatedAt)
 			if !effective.After(existing.ClientUpdatedAt) {
 				row = existing
 
@@ -416,7 +317,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, status, notes string
 		} else if effective.Before(existing.ClientUpdatedAt) {
 			return ErrStaleWrite
 		} else if effective.Equal(existing.ClientUpdatedAt) {
-			effective = existing.ClientUpdatedAt.Add(db.From(ctx).TimePrecision())
+			effective = existing.ClientUpdatedAt.Add(syncstore.TimePrecision(ctx))
 		}
 
 		if status != existing.Status && !CanTransition(existing.Status, status) {
@@ -511,7 +412,7 @@ func (s *Service) AttachScreenshot(ctx context.Context, id uuid.UUID, upload *we
 
 	var row models.FeedbackItem
 	err = db.Transaction(ctx, func(ctx context.Context) error {
-		existing, err := lockItem(ctx, id)
+		existing, err := syncstore.Lock[models.FeedbackItem](ctx, id)
 		if err != nil {
 			if db.IsNotFound(err) {
 				return ErrNotFound
@@ -523,7 +424,7 @@ func (s *Service) AttachScreenshot(ctx context.Context, id uuid.UUID, upload *we
 			return ErrNotFound
 		}
 
-		effective := normalizeTime(ctx, date.Now(ctx))
+		effective := syncstore.NormalizeTime(ctx, date.Now(ctx))
 		if existing.ClientUpdatedAt.After(effective) {
 			effective = existing.ClientUpdatedAt
 		}
@@ -584,33 +485,6 @@ func (s *Service) ReadScreenshot(ctx context.Context, id uuid.UUID) ([]byte, err
 	}
 
 	return data, nil
-}
-
-// errConcurrentInsert marks a lost insert race in Upsert: another
-// transaction created the row first, so the attempt rolls back and
-// retries against the winner.
-var errConcurrentInsert = errors.New("feedback: concurrent insert won the row")
-
-// lockItem reads a feedback item for mutation inside a transaction,
-// holding a row lock until that transaction ends, so the
-// last-write-wins check and the write that follows it are serialized
-// against other mutations of the same row. Soft-deleted rows are
-// included; callers decide what a tombstone means for their
-// operation.
-func lockItem(ctx context.Context, id uuid.UUID) (models.FeedbackItem, error) {
-	return model.Query[models.FeedbackItem]().
-		WhereEq("id", id).
-		LockForUpdate().
-		First(ctx)
-}
-
-// normalizeTime truncates t to the connection's timestamp precision.
-// Bound timestamps are truncated on the way to the database, so an
-// untruncated incoming client_updated_at would otherwise compare
-// newer than its own stored form on every replay and advance
-// updated_at each time.
-func normalizeTime(ctx context.Context, t time.Time) time.Time {
-	return t.Truncate(db.From(ctx).TimePrecision())
 }
 
 func contextValue(value map[string]any) *db.JSON[map[string]any] {

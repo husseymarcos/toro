@@ -14,6 +14,7 @@ import (
 	"uuid"
 
 	"app/models"
+	"app/services/syncstore"
 )
 
 // maxIssueTitleRunes caps the mirrored GitHub issue title. The title
@@ -89,7 +90,7 @@ func (s *Service) MirrorToGitHub(ctx context.Context, id uuid.UUID) (models.Feed
 
 	var row models.FeedbackItem
 	err = db.Transaction(ctx, func(ctx context.Context) error {
-		existing, err := lockItem(ctx, id)
+		existing, err := syncstore.Lock[models.FeedbackItem](ctx, id)
 		if err != nil {
 			if db.IsNotFound(err) {
 				return ErrNotFound
@@ -111,7 +112,7 @@ func (s *Service) MirrorToGitHub(ctx context.Context, id uuid.UUID) (models.Feed
 			return fmt.Errorf("feedback: mirror feedback item %s to GitHub: %w", id, err)
 		}
 
-		effective := normalizeTime(ctx, date.Now(ctx))
+		effective := syncstore.NormalizeTime(ctx, date.Now(ctx))
 		if existing.ClientUpdatedAt.After(effective) {
 			effective = existing.ClientUpdatedAt
 		}

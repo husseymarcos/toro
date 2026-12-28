@@ -38,3 +38,21 @@ type StepBucket struct {
 func (StepBucket) Alive(q *model.Builder[StepBucket]) *model.Builder[StepBucket] {
 	return Alive(q)
 }
+
+// SyncID returns the row's client-generated UUID (syncstore.Record).
+func (m *StepBucket) SyncID() uuid.UUID { return m.ID }
+
+// SyncClientUpdatedAt returns the client write time (syncstore.Record).
+func (m *StepBucket) SyncClientUpdatedAt() time.Time { return m.ClientUpdatedAt }
+
+// SetSyncClientUpdatedAt stamps the client write time (syncstore.Record).
+func (m *StepBucket) SetSyncClientUpdatedAt(t time.Time) { m.ClientUpdatedAt = t }
+
+// SyncDeletedAt returns the soft-delete tombstone (syncstore.Record).
+func (m *StepBucket) SyncDeletedAt() *time.Time { return m.DeletedAt }
+
+// SetSyncDeletedAt stamps the soft-delete tombstone (syncstore.Record).
+func (m *StepBucket) SetSyncDeletedAt(t *time.Time) { m.DeletedAt = t }
+
+// SyncUpdatedAt returns the server-managed update time (syncstore.Record).
+func (m *StepBucket) SyncUpdatedAt() time.Time { return m.UpdatedAt }

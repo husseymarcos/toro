@@ -117,6 +117,7 @@ public final class WorkoutSession {
     @ObservationIgnored private let haptics: (any RestAlertFiring)?
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private var modelContext: ModelContext?
+    @ObservationIgnored private var appleHealth: AppleHealth?
     @ObservationIgnored private var healthStore: (any HealthKitSyncStore)?
     @ObservationIgnored public var healthExportEnabled: Bool
     /// Set whose completion started the current rest; only undoing
@@ -175,9 +176,15 @@ public final class WorkoutSession {
         logger.attach(syncEngine: syncEngine)
     }
 
+    /// Points the best-effort finish export at the unified
+    /// `AppleHealth` module (which owns the export toggle and
+    /// store adapter).
+    public func setAppleHealth(_ appleHealth: AppleHealth?) {
+        self.appleHealth = appleHealth
+    }
+
     /// Points the best-effort finish export at a Health store and
-    /// toggle value (the view refreshes both from the environment
-    /// and `@AppStorage` whenever they change).
+    /// toggle value (retained for tests that inject a bare store).
     public func setHealthExport(
         store: (any HealthKitSyncStore)?, enabled: Bool
     ) {
@@ -632,6 +639,14 @@ public final class WorkoutSession {
     /// grant, Health unavailable) stay silent here. No store
     /// configured (previews) means no export.
     private func startHealthExport(_ workout: Workout) {
+        if let appleHealth {
+            let dto = workout.dto
+            healthExportTask = Task {
+                _ = try? await appleHealth.export(
+                    workout: dto, telemetry: nil)
+            }
+            return
+        }
         guard let store = healthStore,
               let export = HealthKitSync.makeExport(
                 workout: workout.dto, telemetry: nil)

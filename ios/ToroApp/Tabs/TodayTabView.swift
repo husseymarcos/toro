@@ -18,8 +18,7 @@ struct TodayTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(SyncEngine.self) private var syncEngine
-    @Environment(HealthKitHealthStore.self) private var healthKitStore
-    @AppStorage("health.importEnabled") private var healthImportEnabled = false
+    @Environment(AppleHealth.self) private var appleHealth
 
     @State private var today = ReadinessCheckinStore.today()
     @State private var logger = WorkoutLogger()
@@ -70,11 +69,11 @@ struct TodayTabView: View {
     var body: some View {
         let trail = trail
         tracked(screen(trail), trail: trail)
-            .task(id: healthImportEnabled) {
-                guard healthImportEnabled else { return }
-                // Best effort here; the steps card reports failures.
-                try? await StepsImport.run(
-                    in: modelContext, syncEngine: syncEngine, store: healthKitStore)
+            .task(id: appleHealth.importEnabled) {
+                // Best effort here (and gated inside the module);
+                // the steps card reports failures.
+                try? await appleHealth.importSteps(
+                    in: modelContext, syncEngine: syncEngine)
             }
             .sheet(item: $sheet, onDismiss: presentCoverAfterSheet) { sheet in
                 sheetContent(sheet)
@@ -570,7 +569,7 @@ private struct StartSheet: View {
 
 #Preview {
     TodayTabView(isAtRoot: .constant(true))
-        .environment(HealthKitHealthStore())
+        .environment(AppleHealth(store: HealthKitHealthStore()))
         .environment(FeedbackContext())
         .environment(SyncEngine(
             container: try! ToroSchema.makeContainer(inMemory: true),

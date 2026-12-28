@@ -19,8 +19,7 @@ struct WorkoutLoggerView: View {
     @State private var session: WorkoutSession
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
-    @Environment(HealthKitHealthStore.self) private var healthKitStore
-    @AppStorage("health.exportEnabled") private var healthExportEnabled = false
+    @Environment(AppleHealth.self) private var appleHealth
     @Query private var workouts: [Workout]
     @Query private var allWorkouts: [Workout]
     @Query(sort: \Exercise.name) private var exercises: [Exercise]
@@ -50,11 +49,10 @@ struct WorkoutLoggerView: View {
 
     /// Hands the session its environment-bound dependencies. The
     /// sync engine was already attached to `logger` by the
-    /// presenting tab; context and Health store only exist here.
+    /// presenting tab; context and AppleHealth only exist here.
     private func configureSession() {
         session.configure(modelContext: modelContext)
-        session.setHealthExport(
-            store: healthKitStore, enabled: healthExportEnabled)
+        session.setAppleHealth(appleHealth)
     }
 
     var body: some View {
@@ -148,9 +146,6 @@ struct WorkoutLoggerView: View {
                 }
             }
             .onAppear { configureSession() }
-            .onChange(of: healthExportEnabled) { _, enabled in
-                session.setHealthExport(store: healthKitStore, enabled: enabled)
-            }
         }
     }
 
@@ -574,7 +569,7 @@ struct WorkoutLoggerView: View {
     return WorkoutLoggerView(workoutId: workout.id, logger: logger)
         .environment(FeedbackContext())
         .environment(SyncEngine(container: container, apiProvider: { nil }))
-        .environment(HealthKitHealthStore())
+        .environment(AppleHealth(store: HealthKitHealthStore()))
         .environment(\.colorScheme, .dark)
         .modelContainer(container)
 }

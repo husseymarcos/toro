@@ -34,13 +34,12 @@ enum SettingsPage: Hashable, CaseIterable {
 struct SettingsTabView: View {
     @EnvironmentObject private var settingsStore: ServerSettingsStore
     @Environment(SyncEngine.self) private var syncEngine
+    @Environment(AppleHealth.self) private var appleHealth
     @Query private var appSettings: [AppSettings]
     @Query private var gymProfiles: [GymProfile]
     @AppStorage(GymProfileStore.activeProfileDefaultsKey) private var activeGymID = ""
     @AppStorage(PlateCalculator.barStorageKey) private var barText =
         WorkoutLogging.formatWeightKg(PlateCalculator.defaultBarKg)
-    @AppStorage("health.exportEnabled") private var healthExportEnabled = false
-    @AppStorage("health.importEnabled") private var healthImportEnabled = false
 
     var body: some View {
         NavigationStack {
@@ -109,7 +108,7 @@ struct SettingsTabView: View {
             case .error: return "Needs a look"
             }
         case .health:
-            return healthImportEnabled || healthExportEnabled ? "On" : "Off"
+            return appleHealth.importEnabled || appleHealth.exportEnabled ? "On" : "Off"
         case .stepGoal:
             return StepGoalStore.liveGoal(in: appSettings)?.formatted() ?? "None"
         case .gyms:
@@ -262,19 +261,21 @@ private struct PlateSettingsView: View {
 }
 
 private struct HealthSettingsView: View {
-    @Environment(HealthKitHealthStore.self) private var healthKitStore
-    // Apple Health toggles (#63); the same keys the readiness
-    // card, logger, and run save read. Off until the user opts in:
-    // turning one on is the moment HealthKit asks permission.
-    @AppStorage("health.exportEnabled") private var healthExportEnabled = false
-    @AppStorage("health.importEnabled") private var healthImportEnabled = false
+    // Apple Health toggles (#63): the shared `AppleHealth` module
+    // owns the persisted state and asks HealthKit permission on
+    // the off→on transition. Off until the user opts in.
+    @Environment(AppleHealth.self) private var appleHealth
 
     var body: some View {
         SettingsPageLayout {
             VStack(alignment: .leading, spacing: 12) {
                 Toggle(
                     "Export workouts to Apple Health",
-                    isOn: $healthExportEnabled)
+                    isOn: Binding(
+                        get: { appleHealth.exportEnabled },
+                        set: { enabled in
+                            Task { await appleHealth.setExportEnabled(enabled) }
+                        }))
                     .font(.toroBody())
                     .foregroundStyle(Color.fg)
                     .tint(Color.accent)
@@ -284,7 +285,11 @@ private struct HealthSettingsView: View {
                     .foregroundStyle(Color.muted)
                 Toggle(
                     "Import from Apple Health",
-                    isOn: $healthImportEnabled)
+                    isOn: Binding(
+                        get: { appleHealth.importEnabled },
+                        set: { enabled in
+                            Task { await appleHealth.setImportEnabled(enabled) }
+                        }))
                     .font(.toroBody())
                     .foregroundStyle(Color.fg)
                     .tint(Color.accent)
@@ -292,22 +297,6 @@ private struct HealthSettingsView: View {
                 Text("Sleep and bodyweight pre-fill the readiness check-in, a run picks up its average heart rate from the same window when Health has samples, and steps sync hour-by-hour to the Today dashboard.")
                     .font(.toroCaption())
                     .foregroundStyle(Color.muted)
-            }
-            .onChange(of: healthExportEnabled) { _, enabled in
-                if enabled {
-                    Task {
-                        try? await healthKitStore.requestAuthorization(
-                            .shareWorkouts)
-                    }
-                }
-            }
-            .onChange(of: healthImportEnabled) { _, enabled in
-                if enabled {
-                    Task {
-                        try? await healthKitStore.requestAuthorization(
-                            [.readiness, .readHeartRate, .readSteps])
-                    }
-                }
             }
         }
     }
@@ -382,7 +371,7 @@ private struct StepGoalSettingsView: View {
             set: { goalText = $0; goalError = nil })
     }
 
-    /// Saves the goal draft locally, enqueues it for sync, and
+    /// Commits the goal draft and its sync upsert atomically and
     /// kicks a push. Empty clears the goal; a non-positive or
     /// non-numeric entry is rejected inline and never saved.
     private func saveStepGoal() {
@@ -399,13 +388,12 @@ private struct StepGoalSettingsView: View {
         }
 
         do {
-            let saved = try StepGoalStore.save(goal: goal, in: modelContext)
+            _ = try StepGoalStore.saveAndSync(
+                goal: goal, in: modelContext, syncEngine: syncEngine)
             goalText = goal.map { "\($0)" }
             goalError = nil
-            try syncEngine.enqueue(saved)
-            Task { await syncEngine.syncNow() }
         } catch {
-            goalError = "Saved on this device. \(error.localizedDescription)"
+            goalError = "Could not save the step goal: \(error.localizedDescription)"
         }
     }
 }
@@ -415,7 +403,7 @@ private struct StepGoalSettingsView: View {
     SettingsTabView()
         .environmentObject(ServerSettingsStore(tokenStore: InMemoryTokenStore()))
         .environment(SyncEngine(container: container, apiProvider: { nil }))
-        .environment(HealthKitHealthStore())
+        .environment(AppleHealth(store: HealthKitHealthStore()))
         .environment(FeedbackContext())
         .environment(\.colorScheme, .dark)
         .modelContainer(container)

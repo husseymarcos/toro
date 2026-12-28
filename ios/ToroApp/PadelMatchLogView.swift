@@ -3,10 +3,11 @@ import SwiftUI
 import ToroKit
 
 /// Log a padel match (issue #79): date, duration, partner and
-/// opponents, result, and session RPE. The match is saved locally
-/// first (offline-first), then enqueued in the outbox sync engine
-/// (ADR-0001), which pushes it when the server is reachable and
-/// retries with backoff until it lands.
+/// opponents, result, and session RPE. The match commits
+/// atomically — local row plus outbox entry in one save
+/// (offline-first, ADR-0001) — and the sync engine pushes it
+/// when the server is reachable, retrying with backoff until
+/// it lands.
 struct PadelMatchLogView: View {
     @Environment(SyncEngine.self) private var syncEngine
     @Environment(\.dismiss) private var dismiss
@@ -93,10 +94,11 @@ struct PadelMatchLogView: View {
         }
     }
 
-    /// Saves the match locally, then enqueues it for sync and kicks
-    /// an immediate push attempt. If enqueueing fails the local row
-    /// stays saved and the error is shown inline; saving again
-    /// re-enqueues the same client UUID (idempotent, ADR-0001).
+    /// Commits the match and its outbox entry in one save and
+    /// kicks an immediate push attempt. A failed commit rolls
+    /// both back, shows the error inline, and keeps the form
+    /// open; saving again reuses the same client UUID
+    /// (idempotent, ADR-0001).
     private func save() {
         saving = true
         errorMessage = nil
@@ -125,19 +127,18 @@ struct PadelMatchLogView: View {
             clientUpdatedAt: now
         )
 
-        let local = PadelMatch(dto: dto)
-        modelContext.insert(local)
-        try? modelContext.save()
-
         do {
-            try syncEngine.enqueue(dto)
+            try syncEngine.commit(in: modelContext, triggerSync: true) {
+                context, stager in
+                context.insert(PadelMatch(dto: dto))
+                try stager.upsert(dto)
+            }
         } catch {
             saving = false
-            errorMessage = "Saved on this device. \(error.localizedDescription)"
+            errorMessage = "Could not save the match: \(error.localizedDescription)"
             return
         }
         saving = false
-        Task { await syncEngine.syncNow() }
         dismiss()
     }
 }

@@ -19,6 +19,7 @@ import (
 
 	"app/models"
 	"app/services/guardrails"
+	"app/services/syncstore"
 )
 
 // ErrNotFound means no training block exists with the given id.
@@ -57,35 +58,13 @@ type Input struct {
 // that instant, soft-deleted rows included. Without it, it is a
 // full pull, tombstones included.
 func (s *Service) List(ctx context.Context, updatedSince *time.Time) ([]models.TrainingBlock, error) {
-	q := models.QueryWithTrashed[models.TrainingBlock]()
-	if updatedSince != nil {
-		q = q.WhereGe("updated_at", *updatedSince)
-	}
-
-	rows, err := q.OrderBy("updated_at").OrderBy("id").Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if rows == nil {
-		rows = []models.TrainingBlock{}
-	}
-
-	return rows, nil
+	return syncstore.List[models.TrainingBlock](ctx, updatedSince)
 }
 
 // Get returns the training block with the given id, including a
 // soft-deleted row, so clients can reconcile local state.
 func (s *Service) Get(ctx context.Context, id uuid.UUID) (models.TrainingBlock, error) {
-	row, err := models.FindWithTrashed[models.TrainingBlock](ctx, id)
-	if err != nil {
-		if db.IsNotFound(err) {
-			return models.TrainingBlock{}, ErrNotFound
-		}
-
-		return models.TrainingBlock{}, err
-	}
-
-	return row, nil
+	return syncstore.Get[models.TrainingBlock](ctx, id, ErrNotFound)
 }
 
 // Upsert creates the training block or replaces it in full. A write
@@ -97,86 +76,43 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (models.TrainingBlock, 
 // superseded write changes nothing and is never blocked); the
 // returned violations are the warnings the committed plan carries.
 func (s *Service) Upsert(ctx context.Context, in Input) (models.TrainingBlock, bool, []guardrails.Violation, error) {
-	in.ClientUpdatedAt = normalizeTime(ctx, in.ClientUpdatedAt)
+	candidate := &models.TrainingBlock{
+		ID:              in.ID,
+		Name:            in.Name,
+		Goal:            in.Goal,
+		DisciplineFocus: in.DisciplineFocus,
+		StartDate:       in.StartDate,
+		EndDate:         in.EndDate,
+		Status:          in.Status,
+		ClientUpdatedAt: in.ClientUpdatedAt,
+	}
 
-	var (
-		row      models.TrainingBlock
-		created  bool
-		warnings []guardrails.Violation
-	)
+	var warnings []guardrails.Violation
+	row, created, err := syncstore.Upsert(ctx, candidate, func(existing, candidate *models.TrainingBlock) {
+		existing.Name = candidate.Name
+		existing.Goal = candidate.Goal
+		existing.DisciplineFocus = candidate.DisciplineFocus
+		existing.StartDate = candidate.StartDate
+		existing.EndDate = candidate.EndDate
+		existing.Status = candidate.Status
+	}, syncstore.UpsertOptions[models.TrainingBlock]{
+		BeforeLock: func(ctx context.Context) error {
+			warnings = nil
 
-	for attempt := 0; ; attempt++ {
-		created = false
-		warnings = nil
-		err := db.Transaction(ctx, func(ctx context.Context) error {
-			if err := lockAllWorkouts(ctx); err != nil {
-				return err
-			}
-
-			existing, err := lockBlock(ctx, in.ID)
-			if err != nil {
-				if !db.IsNotFound(err) {
-					return err
-				}
-
-				row = models.TrainingBlock{
-					ID:              in.ID,
-					Name:            in.Name,
-					Goal:            in.Goal,
-					DisciplineFocus: in.DisciplineFocus,
-					StartDate:       in.StartDate,
-					EndDate:         in.EndDate,
-					Status:          in.Status,
-					ClientUpdatedAt: in.ClientUpdatedAt,
-				}
-				if err := model.Create(ctx, &row); err != nil {
-					if db.IsUniqueViolation(err) && attempt == 0 {
-						return errConcurrentInsert
-					}
-
-					return err
-				}
-
-				created = true
-
-				warnings, err = s.checkBlock(ctx, in)
-
-				return err
-			}
-
-			if !in.ClientUpdatedAt.After(existing.ClientUpdatedAt) {
-				row = existing
-
-				return nil
-			}
-
-			existing.Name = in.Name
-			existing.Goal = in.Goal
-			existing.DisciplineFocus = in.DisciplineFocus
-			existing.StartDate = in.StartDate
-			existing.EndDate = in.EndDate
-			existing.Status = in.Status
-			existing.ClientUpdatedAt = in.ClientUpdatedAt
-			existing.DeletedAt = nil
-			if err := model.Save(ctx, &existing); err != nil {
-				return err
-			}
-
-			row = existing
-
+			return lockAllWorkouts(ctx)
+		},
+		AfterWrite: func(ctx context.Context, _ *models.TrainingBlock, _ bool) error {
+			var err error
 			warnings, err = s.checkBlock(ctx, in)
 
 			return err
-		})
-		if errors.Is(err, errConcurrentInsert) {
-			continue
-		}
-		if err != nil {
-			return models.TrainingBlock{}, false, nil, err
-		}
-
-		return row, created, warnings, nil
+		},
+	})
+	if err != nil {
+		return models.TrainingBlock{}, false, nil, err
 	}
+
+	return row, created, warnings, nil
 }
 
 // SoftDelete tombstones the training block with the given id. The
@@ -186,46 +122,7 @@ func (s *Service) Upsert(ctx context.Context, in Input) (models.TrainingBlock, b
 // tombstone keeps the original deleted_at while advancing
 // client_updated_at, so an intervening write cannot restore the row.
 func (s *Service) SoftDelete(ctx context.Context, id uuid.UUID, clientUpdatedAt *time.Time) (models.TrainingBlock, error) {
-	var row models.TrainingBlock
-
-	err := db.Transaction(ctx, func(ctx context.Context) error {
-		existing, err := lockBlock(ctx, id)
-		if err != nil {
-			if db.IsNotFound(err) {
-				return ErrNotFound
-			}
-
-			return err
-		}
-
-		effective := normalizeTime(ctx, date.Now(ctx))
-		if clientUpdatedAt != nil {
-			effective = normalizeTime(ctx, *clientUpdatedAt)
-		}
-		if !effective.After(existing.ClientUpdatedAt) {
-			row = existing
-
-			return nil
-		}
-
-		existing.ClientUpdatedAt = effective
-		if existing.DeletedAt == nil {
-			now := normalizeTime(ctx, date.Now(ctx))
-			existing.DeletedAt = &now
-		}
-		if err := model.Save(ctx, &existing); err != nil {
-			return err
-		}
-
-		row = existing
-
-		return nil
-	})
-	if err != nil {
-		return models.TrainingBlock{}, err
-	}
-
-	return row, nil
+	return syncstore.SoftDelete[models.TrainingBlock, *models.TrainingBlock](ctx, id, clientUpdatedAt, ErrNotFound)
 }
 
 // checkBlock runs the shared guardrails service over the block's
@@ -298,28 +195,4 @@ func lockAllWorkouts(ctx context.Context) error {
 	}
 
 	return nil
-}
-
-// errConcurrentInsert marks a lost insert race in Upsert: another
-// transaction created the row first, so the attempt rolls back and
-// retries once against the winner.
-var errConcurrentInsert = errors.New("trainingblocks: concurrent insert won the row")
-
-// lockBlock reads a training block for mutation inside a
-// transaction, holding a row lock until that transaction ends, so
-// the last-write-wins check and the write that follows it are
-// serialized. Soft-deleted rows are included.
-func lockBlock(ctx context.Context, id uuid.UUID) (models.TrainingBlock, error) {
-	return model.Query[models.TrainingBlock]().
-		WhereEq("id", id).
-		LockForUpdate().
-		First(ctx)
-}
-
-// normalizeTime truncates t to the connection's timestamp precision.
-// Bound timestamps are truncated on the way to the database, so an
-// untruncated incoming client_updated_at would otherwise compare
-// newer than its own stored form on every replay.
-func normalizeTime(ctx context.Context, t time.Time) time.Time {
-	return t.Truncate(db.From(ctx).TimePrecision())
 }

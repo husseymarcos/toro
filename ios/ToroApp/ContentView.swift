@@ -161,7 +161,7 @@ struct ContentView: View {
             container: try! ToroSchema.makeContainer(inMemory: true),
             apiProvider: { nil }
         ))
-        .environment(HealthKitHealthStore())
+        .environment(AppleHealth(store: HealthKitHealthStore()))
         .environment(FeedbackContext())
         .environment(\.colorScheme, .dark)
 }

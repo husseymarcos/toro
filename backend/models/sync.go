@@ -26,6 +26,12 @@ import (
 // Each model also exposes an Alive method with this same behavior so
 // relationships can name it as their scope (for example
 // TrainingBlock.Workouts with scope=Alive).
+//
+// The write side of the same contract — row locking,
+// last-write-wins upserts and soft deletes, and timestamp
+// normalization — lives in app/services/syncstore. Each synced
+// model implements that package's Record interface beside its
+// Alive method.
 func Alive[T any](q *model.Builder[T]) *model.Builder[T] {
 	return q.WhereNull("deleted_at")
 }

@@ -3,22 +3,22 @@
 // idempotent PUT upserts keyed by client-generated UUID, soft-delete
 // tombstones, and updated_since delta pulls that include tombstones.
 // Writes resolve last-write-wins on client_updated_at, and at most one
-// live check-in exists per date.
+// live check-in exists per date. This handler is a thin transport
+// adapter: validation here, every write rule in the readinesscheckins
+// service.
 package readinesscheckins
 
 import (
 	"context"
+	"errors"
 	"time"
 	"uuid"
 
 	"go.laravel.com/date"
-	"go.laravel.com/db"
-	"go.laravel.com/model"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
-	"app/models"
 	"app/services"
 	readinesssvc "app/services/readinesscheckins"
 )
@@ -118,12 +118,12 @@ func Show(r *web.Request) *web.Response {
 		return notFound()
 	}
 
-	row, found, fail := findCheckin(r, id)
-	if fail != nil {
-		return fail
-	}
-	if !found {
+	row, err := services.From(r).ReadinessCheckins.Get(r, id)
+	if errors.Is(err, readinesssvc.ErrNotFound) {
 		return notFound()
+	}
+	if err != nil {
+		return web.Fail(err)
 	}
 
 	return web.JSON(row)
@@ -164,88 +164,27 @@ func Upsert(r *web.Request) *web.Response {
 		})
 	}
 
-	existing, found, fail := findCheckin(r, bodyID)
-	if fail != nil {
-		return fail
-	}
-	if found && !form.ClientUpdatedAt.After(existing.ClientUpdatedAt) {
-		return web.JSON(existing)
-	}
-
-	conflict, err := models.Query[models.ReadinessCheckin]().
-		WhereEq("date", day).WhereNe("id", bodyID).Exists(r)
-	if err != nil {
-		return web.Fail(err)
-	}
-	if conflict {
+	row, created, err := services.From(r).ReadinessCheckins.Upsert(r, readinesssvc.Input{
+		ID:              bodyID,
+		Date:            day,
+		BodyweightKg:    form.BodyweightKg,
+		SleepHours:      form.SleepHours,
+		Soreness15:      form.Soreness15,
+		Energy15:        form.Energy15,
+		Notes:           form.Notes,
+		ClientUpdatedAt: form.ClientUpdatedAt,
+	})
+	if errors.Is(err, readinesssvc.ErrDateConflict) {
 		return dateConflict()
 	}
-
-	if !found {
-		checkin := models.ReadinessCheckin{
-			ID:              bodyID,
-			Date:            day,
-			BodyweightKg:    form.BodyweightKg,
-			SleepHours:      form.SleepHours,
-			Soreness15:      form.Soreness15,
-			Energy15:        form.Energy15,
-			Notes:           form.Notes,
-			ClientUpdatedAt: form.ClientUpdatedAt,
-		}
-		if err := model.Create(r, &checkin); err != nil {
-			if !db.IsUniqueViolation(err) {
-				return web.Fail(err)
-			}
-			// A concurrent write won the insert: resolve against
-			// the stored row (same UUID) or report the date
-			// conflict (different UUID, same live date).
-			raced, racedFound, fail := findCheckin(r, bodyID)
-			if fail != nil {
-				return fail
-			}
-			if !racedFound {
-				return dateConflict()
-			}
-			existing = raced
-			if !form.ClientUpdatedAt.After(existing.ClientUpdatedAt) {
-				return web.JSON(existing)
-			}
-		} else {
-			return web.Created(checkin)
-		}
-	}
-
-	// Compare-and-swap on client_updated_at: the update only lands
-	// while the stored write time is still older than this write, so
-	// a concurrent newer write can never be overwritten by this one.
-	_, err = model.Query[models.ReadinessCheckin]().
-		WhereEq("id", bodyID).
-		WhereLt("client_updated_at", form.ClientUpdatedAt).
-		Update(r, db.Values{
-			"date":              day,
-			"bodyweight_kg":     valueOrNil(form.BodyweightKg),
-			"sleep_hours":       valueOrNil(form.SleepHours),
-			"soreness_1_5":      valueOrNil(form.Soreness15),
-			"energy_1_5":        valueOrNil(form.Energy15),
-			"notes":             valueOrNil(form.Notes),
-			"client_updated_at": form.ClientUpdatedAt,
-			"deleted_at":        nil,
-		})
 	if err != nil {
-		if db.IsUniqueViolation(err) {
-			return dateConflict()
-		}
 		return web.Fail(err)
 	}
-
-	// Whether the swap landed or a concurrent newer write won, the
-	// response is the stored row.
-	stored, _, fail := findCheckin(r, bodyID)
-	if fail != nil {
-		return fail
+	if created {
+		return web.Created(row)
 	}
 
-	return web.JSON(stored)
+	return web.JSON(row)
 }
 
 // Destroy soft-deletes a readiness check-in. The deletion competes
@@ -260,7 +199,7 @@ func Destroy(r *web.Request) *web.Response {
 		return notFound()
 	}
 
-	mutation := date.Now(r).UTC()
+	var mutation *time.Time
 	if raw := r.URL.Query().Get("client_updated_at"); raw != "" {
 		parsed, err := time.Parse(time.RFC3339, raw)
 		if err != nil {
@@ -268,57 +207,18 @@ func Destroy(r *web.Request) *web.Response {
 				"client_updated_at": {"The client updated at field must be a valid RFC 3339 timestamp."},
 			})
 		}
-		mutation = parsed
+		mutation = &parsed
 	}
 
-	// Compare-and-swap on client_updated_at alone: the deleted_at
-	// column coalesces to the existing tombstone on a repeat delete
-	// and takes the receipt time on the first, so one conditional
-	// update is correct from either state. A lost race reloads and
-	// re-evaluates against the fresh row; the response always
-	// reflects the stored row, never a stale load.
-	for range 3 {
-		row, found, fail := findCheckin(r, id)
-		if fail != nil {
-			return fail
-		}
-		if !found {
-			return notFound()
-		}
-		if !mutation.After(row.ClientUpdatedAt) {
-			return web.JSON(row)
-		}
-
-		now := date.Now(r).UTC()
-		affected, err := model.Query[models.ReadinessCheckin]().
-			WhereEq("id", id).
-			WhereLt("client_updated_at", mutation).
-			Update(r, db.Values{
-				"client_updated_at": mutation,
-				"updated_at":        now,
-				"deleted_at":        db.Raw("coalesce(deleted_at, ?)", now),
-			})
-		if err != nil {
-			return web.Fail(err)
-		}
-		if affected > 0 {
-			stored, _, fail := findCheckin(r, id)
-			if fail != nil {
-				return fail
-			}
-			return web.JSON(stored)
-		}
-	}
-
-	stored, found, fail := findCheckin(r, id)
-	if fail != nil {
-		return fail
-	}
-	if !found {
+	row, err := services.From(r).ReadinessCheckins.SoftDelete(r, id, mutation)
+	if errors.Is(err, readinesssvc.ErrNotFound) {
 		return notFound()
 	}
+	if err != nil {
+		return web.Fail(err)
+	}
 
-	return web.JSON(stored)
+	return web.JSON(row)
 }
 
 func pathID(r *web.Request) (uuid.UUID, bool) {
@@ -328,19 +228,6 @@ func pathID(r *web.Request) (uuid.UUID, bool) {
 	}
 
 	return id, true
-}
-
-// findCheckin loads a row by id whether or not it is soft-deleted.
-func findCheckin(r *web.Request, id uuid.UUID) (models.ReadinessCheckin, bool, *web.Response) {
-	row, err := models.FindWithTrashed[models.ReadinessCheckin](r, id)
-	if err != nil {
-		if db.IsNotFound(err) {
-			return models.ReadinessCheckin{}, false, nil
-		}
-		return models.ReadinessCheckin{}, false, web.Fail(err)
-	}
-
-	return row, true, nil
 }
 
 // queryDate reads the first present query parameter among names as a
@@ -380,11 +267,4 @@ func unknownFields(r *web.Request) map[string][]string {
 	}
 
 	return fields
-}
-
-func valueOrNil[T any](v *T) any {
-	if v == nil {
-		return nil
-	}
-	return v
 }
