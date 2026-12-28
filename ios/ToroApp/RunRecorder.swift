@@ -72,6 +72,15 @@ final class RunRecorder: NSObject, ObservableObject {
     private var pauseIntervals: [HealthTimeInterval] = []
     private var finishedRun: RecordedRun?
 
+    /// Total paused time so far, including a pause still in
+    /// progress measured to `now` (never negative). The single
+    /// source of pause time for elapsed-time maths: `RunSession`
+    /// reads it instead of tracking pauses itself.
+    func currentPausedDurationSeconds(now: Date = Date()) -> TimeInterval {
+        pausedDurationSeconds
+            + (pausedAt.map { max(0, now.timeIntervalSince($0)) } ?? 0)
+    }
+
     var currentDistanceMeters: Double {
         RunMetrics.totalDistanceMeters(samples: samples)
     }

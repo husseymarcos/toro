@@ -47,13 +47,6 @@ struct ActiveRunView: View {
     @State private var shoeId: UUID?
     @State private var saveError: String?
     @State private var showingDiscardConfirm = false
-    /// Single-flight guard for the save flow: while the Health
-    /// HR import is pending, a second Save tap (or a Discard)
-    /// would race the first save — two completions, and two
-    /// exporters passing the de-duplication lookup before either
-    /// writes. Disabling both buttons plus this guard keeps one
-    /// save in flight.
-    @State private var isSaving = false
 
     private let simulationSamples: [RunSample]?
 
@@ -350,60 +343,32 @@ struct ActiveRunView: View {
 
         Button(session.completionPersisted ? "Retry save" : "Save run") { save() }
             .buttonStyle(.borderedProminent)
-            .disabled(isSaving)
+            .disabled(session.isSaving)
             .accessibilityIdentifier("save-run-button")
 
         if !session.completionPersisted {
             Button("Discard run", role: .destructive) {
                 showingDiscardConfirm = true
             }
-            .disabled(isSaving)
+            .disabled(session.isSaving)
         }
     }
 
     private func save() {
-        guard !isSaving else { return }
-        isSaving = true
-        Task { await saveRun() }
+        Task { await persistRun() }
     }
 
-    /// Saves the run offline-first, then mirrors it to Apple
-    /// Health (#63). Before saving, the run's average heart rate
-    /// is imported from Health when the import toggle is on and
-    /// samples exist in the recording window; after saving, the
-    /// completed workout (with route and that HR) exports when the
-    /// export toggle is on. Both Health steps are best-effort: a
-    /// failed HR import saves without HR, and a failed export
-    /// never blocks or undoes the local save.
-    private func saveRun() async {
-        defer { isSaving = false }
+    /// Saves the run through `RunSession`, which owns the whole
+    /// flow offline-first: Health HR import for the average,
+    /// the atomic local save + outbox enqueue, the best-effort
+    /// Health workout export, and the sync push — single-flight
+    /// via `session.isSaving`. A failure surfaces here and can
+    /// be retried from the same form.
+    private func persistRun() async {
         do {
-            var avgHr: Double?
-            if let recorded = session.recordedRun,
-               let imported = try? await appleHealth.averageHeartRate(
-                   from: recorded.startedAt, to: recorded.endedAt) {
-                // Gated by the module's import toggle; a failed
-                // fetch saves without HR.
-                avgHr = imported
-            }
-            let pair = try session.save(
+            _ = try await session.save(
                 rpe: rpe, shoeId: shoeId, context: modelContext,
-                sync: syncEngine, avgHr: avgHr)
-            // Toro sync and the best-effort Health export start
-            // independently right after the local save — neither
-            // waits for the other (a slow server sync must not
-            // strand the export when the runner leaves, and the
-            // export must not delay the push). Both are awaited
-            // here under the single-flight save guard.
-            // The module gates on its export toggle and shapes
-            // the export itself.
-            let exportTask = Task {
-                try? await appleHealth.export(
-                    workout: pair.workout, telemetry: pair.telemetry,
-                    recorded: session.recordedRun)
-            }
-            await syncEngine.syncNow()
-            await exportTask.value
+                sync: syncEngine, appleHealth: appleHealth)
         } catch {
             saveError = error.localizedDescription
         }
