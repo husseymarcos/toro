@@ -6,8 +6,8 @@ import ToroKit
 /// daily goal, an hour-by-hour breakdown, and the last seven
 /// days. Data is the local `StepBucket` rows; when Apple
 /// Health import is on, appearing here re-imports the trailing
-/// eight days from HealthKit (changed hours only persist and
-/// enqueue, so a no-change visit costs no sync churn).
+/// eight days from HealthKit (changed hours only commit and
+/// queue, so a no-change visit costs no sync churn).
 struct StepsCard: View {
     @Query(sort: \StepBucket.date) private var buckets: [StepBucket]
     @Query private var settings: [AppSettings]
@@ -158,34 +158,6 @@ struct StepsCard: View {
         } catch {
             importFailed = true
         }
-    }
-}
-
-/// Re-imports the trailing eight days of steps from HealthKit; only
-/// changed hours persist locally and enqueue for sync. Callers check
-/// the Apple Health import toggle first. Today runs it on appear and
-/// the steps card repeats it when opened.
-enum StepsImport {
-    @MainActor
-    static func run(
-        in modelContext: ModelContext, syncEngine: SyncEngine,
-        store: HealthKitHealthStore
-    ) async throws {
-        let timeZone = TimeZone.current
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        guard let start = calendar.date(
-            byAdding: .day, value: -7,
-            to: calendar.startOfDay(for: Date()))
-        else { return }
-        let imported = try await StepBuckets.importBuckets(
-            from: start, to: Date(),
-            store: store, enabled: true, timeZone: timeZone)
-        guard !imported.isEmpty else { return }
-        let changed = try StepBuckets.persist(imported, in: modelContext)
-        guard !changed.isEmpty else { return }
-        try syncEngine.enqueueAll(try changed.map { try OutboxWrite.upsert($0) })
-        await syncEngine.syncNow()
     }
 }
 

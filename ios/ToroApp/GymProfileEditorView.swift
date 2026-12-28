@@ -4,9 +4,9 @@ import ToroKit
 
 /// New/edit screen for one gym profile (#34): name plus the
 /// equipment available there, picked from the shared vocabulary
-/// (`GymProfileStore.equipmentVocabulary`). Saving writes through
-/// `GymProfileStore` and queues the row for sync; deleting
-/// soft-deletes locally and queues the delete (ADR-0001).
+/// (`GymProfileStore.equipmentVocabulary`). Saving and deleting
+/// commit through `GymProfileStore`'s atomic `*AndSync` variants
+/// — row and queued write in one save (ADR-0001).
 struct GymProfileEditorView: View {
     var profile: GymProfile?
     var onFinish: () -> Void
@@ -166,28 +166,13 @@ struct GymProfileEditorView: View {
             }
         do {
             if let profile {
-                try GymProfileStore.update(
+                try GymProfileStore.updateAndSync(
                     profile, name: name, equipment: selected,
-                    in: modelContext)
-                try syncEngine.enqueue(profile.dto)
+                    in: modelContext, syncEngine: syncEngine)
             } else {
-                // One transaction for the new row and its outbox
-                // entry: a queueing failure rolls the context
-                // back, so neither the draft nor its staged entry
-                // survives and retrying Save cannot mint a second
-                // profile under a new UUID (#34).
-                let draft = try GymProfileStore.make(
-                    name: name, equipment: selected, in: modelContext)
-                do {
-                    try syncEngine.enqueueAll(
-                        [try OutboxWrite.upsert(draft.dto)],
-                        in: modelContext)
-                    try modelContext.save()
-                    syncEngine.refreshPendingCount()
-                } catch {
-                    modelContext.rollback()
-                    throw error
-                }
+                _ = try GymProfileStore.createAndSync(
+                    name: name, equipment: selected,
+                    in: modelContext, syncEngine: syncEngine)
             }
             onFinish()
         } catch {
@@ -198,10 +183,8 @@ struct GymProfileEditorView: View {
     private func delete() {
         guard let profile else { return }
         do {
-            try GymProfileStore.delete(profile, in: modelContext)
-            try syncEngine.enqueueDelete(
-                GymProfileDTO.self, id: profile.id,
-                clientUpdatedAt: profile.clientUpdatedAt)
+            try GymProfileStore.deleteAndSync(
+                profile, in: modelContext, syncEngine: syncEngine)
             if activeGymProfileIDString == profile.id.uuidString {
                 activeGymProfileIDString = ""
             }

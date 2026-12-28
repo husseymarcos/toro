@@ -5,8 +5,8 @@ import ToroKit
 /// field, an optional screenshot of the screen behind the sheet,
 /// and the auto-attached context (screen, active workout, app
 /// version/build, device, iOS version) shown read-only before
-/// sending. Submitting saves the item locally and enqueues it with
-/// the sync engine, so it syncs later when back online — screenshot
+/// sending. Submitting commits the item and its outbox entry
+/// atomically, so it syncs later when back online — screenshot
 /// included, uploaded right after the item.
 struct FeedbackSheetView: View {
     /// Screenshot of the reporting screen, captured before this
@@ -263,12 +263,14 @@ struct FeedbackSheetView: View {
                 screenshotData: includeScreenshot ? screenshotData : nil,
                 now: Date()
             )
-            modelContext.insert(item)
-            try modelContext.save()
-            try syncEngine.enqueue(item.dto)
+            try syncEngine.commit(
+                in: modelContext, triggerSync: true
+            ) { context, stager in
+                context.insert(item)
+                try stager.upsert(item.dto)
+            }
             errorMessage = nil
             dismiss()
-            Task { await syncEngine.syncNow() }
         } catch {
             errorMessage = "Could not save feedback: \(error.localizedDescription)"
         }
