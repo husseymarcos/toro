@@ -36,3 +36,21 @@ type AppSettings struct {
 func (AppSettings) Alive(q *model.Builder[AppSettings]) *model.Builder[AppSettings] {
 	return Alive(q)
 }
+
+// SyncID returns the row's client-generated UUID (syncstore.Record).
+func (m *AppSettings) SyncID() uuid.UUID { return m.ID }
+
+// SyncClientUpdatedAt returns the client write time (syncstore.Record).
+func (m *AppSettings) SyncClientUpdatedAt() time.Time { return m.ClientUpdatedAt }
+
+// SetSyncClientUpdatedAt stamps the client write time (syncstore.Record).
+func (m *AppSettings) SetSyncClientUpdatedAt(t time.Time) { m.ClientUpdatedAt = t }
+
+// SyncDeletedAt returns the soft-delete tombstone (syncstore.Record).
+func (m *AppSettings) SyncDeletedAt() *time.Time { return m.DeletedAt }
+
+// SetSyncDeletedAt stamps the soft-delete tombstone (syncstore.Record).
+func (m *AppSettings) SetSyncDeletedAt(t *time.Time) { m.DeletedAt = t }
+
+// SyncUpdatedAt returns the server-managed update time (syncstore.Record).
+func (m *AppSettings) SyncUpdatedAt() time.Time { return m.UpdatedAt }

@@ -29,3 +29,21 @@ type Shoe struct {
 func (Shoe) Alive(q *model.Builder[Shoe]) *model.Builder[Shoe] {
 	return Alive(q)
 }
+
+// SyncID returns the row's client-generated UUID (syncstore.Record).
+func (m *Shoe) SyncID() uuid.UUID { return m.ID }
+
+// SyncClientUpdatedAt returns the client write time (syncstore.Record).
+func (m *Shoe) SyncClientUpdatedAt() time.Time { return m.ClientUpdatedAt }
+
+// SetSyncClientUpdatedAt stamps the client write time (syncstore.Record).
+func (m *Shoe) SetSyncClientUpdatedAt(t time.Time) { m.ClientUpdatedAt = t }
+
+// SyncDeletedAt returns the soft-delete tombstone (syncstore.Record).
+func (m *Shoe) SyncDeletedAt() *time.Time { return m.DeletedAt }
+
+// SetSyncDeletedAt stamps the soft-delete tombstone (syncstore.Record).
+func (m *Shoe) SetSyncDeletedAt(t *time.Time) { m.DeletedAt = t }
+
+// SyncUpdatedAt returns the server-managed update time (syncstore.Record).
+func (m *Shoe) SyncUpdatedAt() time.Time { return m.UpdatedAt }

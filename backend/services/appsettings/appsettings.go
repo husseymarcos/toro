@@ -15,10 +15,10 @@ import (
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
-	"go.laravel.com/model"
 	"uuid"
 
 	"app/models"
+	"app/services/syncstore"
 )
 
 // ErrNotFound means no app settings exist with the given id.
@@ -50,35 +50,13 @@ type Input struct {
 // at or after that instant, soft-deleted rows included.
 // Without it, it is a full pull, tombstones included.
 func (s *Service) List(ctx context.Context, updatedSince *time.Time) ([]models.AppSettings, error) {
-	q := models.QueryWithTrashed[models.AppSettings]()
-	if updatedSince != nil {
-		q = q.WhereGe("updated_at", *updatedSince)
-	}
-
-	rows, err := q.OrderBy("updated_at").OrderBy("id").Get(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if rows == nil {
-		rows = []models.AppSettings{}
-	}
-
-	return rows, nil
+	return syncstore.List[models.AppSettings](ctx, updatedSince)
 }
 
 // Get returns the app settings with the given id, including a
 // soft-deleted row, so clients can reconcile local state.
 func (s *Service) Get(ctx context.Context, id uuid.UUID) (models.AppSettings, error) {
-	row, err := models.FindWithTrashed[models.AppSettings](ctx, id)
-	if err != nil {
-		if db.IsNotFound(err) {
-			return models.AppSettings{}, ErrNotFound
-		}
-
-		return models.AppSettings{}, err
-	}
-
-	return row, nil
+	return syncstore.Get[models.AppSettings](ctx, id, ErrNotFound)
 }
 
 // DailyStepGoal reads the fixed daily step goal from the live
@@ -105,7 +83,7 @@ func (s *Service) SetDailyStepGoal(ctx context.Context, goal *int64) (models.App
 	row, _, err := s.Upsert(ctx, Input{
 		ID:              SingletonID,
 		DailyStepGoal:   goal,
-		ClientUpdatedAt: normalizeTime(ctx, date.Now(ctx)),
+		ClientUpdatedAt: date.Now(ctx),
 	})
 	if err != nil {
 		return models.AppSettings{}, err
@@ -121,66 +99,15 @@ func (s *Service) SetDailyStepGoal(ctx context.Context, goal *int64) (models.App
 // Against a tombstone, a strictly newer write restores the
 // row. The boolean reports creation.
 func (s *Service) Upsert(ctx context.Context, in Input) (models.AppSettings, bool, error) {
-	in.ClientUpdatedAt = normalizeTime(ctx, in.ClientUpdatedAt)
-
-	var (
-		row     models.AppSettings
-		created bool
-	)
-
-	for attempt := 0; ; attempt++ {
-		created = false
-		err := db.Transaction(ctx, func(ctx context.Context) error {
-			existing, err := lockSettings(ctx, in.ID)
-			if err != nil {
-				if !db.IsNotFound(err) {
-					return err
-				}
-
-				row = models.AppSettings{
-					ID:              in.ID,
-					DailyStepGoal:   in.DailyStepGoal,
-					ClientUpdatedAt: in.ClientUpdatedAt,
-				}
-				if err := model.Create(ctx, &row); err != nil {
-					if db.IsUniqueViolation(err) && attempt == 0 {
-						return errConcurrentInsert
-					}
-
-					return err
-				}
-
-				created = true
-
-				return nil
-			}
-
-			if !in.ClientUpdatedAt.After(existing.ClientUpdatedAt) {
-				row = existing
-
-				return nil
-			}
-
-			existing.DailyStepGoal = in.DailyStepGoal
-			existing.ClientUpdatedAt = in.ClientUpdatedAt
-			existing.DeletedAt = nil
-			if err := model.Save(ctx, &existing); err != nil {
-				return err
-			}
-
-			row = existing
-
-			return nil
-		})
-		if errors.Is(err, errConcurrentInsert) {
-			continue
-		}
-		if err != nil {
-			return models.AppSettings{}, false, err
-		}
-
-		return row, created, nil
+	candidate := &models.AppSettings{
+		ID:              in.ID,
+		DailyStepGoal:   in.DailyStepGoal,
+		ClientUpdatedAt: in.ClientUpdatedAt,
 	}
+
+	return syncstore.Upsert(ctx, candidate, func(existing, candidate *models.AppSettings) {
+		existing.DailyStepGoal = candidate.DailyStepGoal
+	}, syncstore.UpsertOptions[models.AppSettings]{})
 }
 
 // SoftDelete tombstones the app settings with the given id.
@@ -191,69 +118,5 @@ func (s *Service) Upsert(ctx context.Context, in Input) (models.AppSettings, boo
 // while advancing client_updated_at, so an intervening write
 // cannot restore the row.
 func (s *Service) SoftDelete(ctx context.Context, id uuid.UUID, clientUpdatedAt *time.Time) (models.AppSettings, error) {
-	var row models.AppSettings
-
-	err := db.Transaction(ctx, func(ctx context.Context) error {
-		existing, err := lockSettings(ctx, id)
-		if err != nil {
-			if db.IsNotFound(err) {
-				return ErrNotFound
-			}
-
-			return err
-		}
-
-		effective := normalizeTime(ctx, date.Now(ctx))
-		if clientUpdatedAt != nil {
-			effective = normalizeTime(ctx, *clientUpdatedAt)
-		}
-		if !effective.After(existing.ClientUpdatedAt) {
-			row = existing
-
-			return nil
-		}
-
-		existing.ClientUpdatedAt = effective
-		if existing.DeletedAt == nil {
-			now := normalizeTime(ctx, date.Now(ctx))
-			existing.DeletedAt = &now
-		}
-		if err := model.Save(ctx, &existing); err != nil {
-			return err
-		}
-
-		row = existing
-
-		return nil
-	})
-	if err != nil {
-		return models.AppSettings{}, err
-	}
-
-	return row, nil
-}
-
-// errConcurrentInsert marks a lost insert race in Upsert:
-// another transaction created the row first, so the attempt
-// rolls back and retries once against the winner.
-var errConcurrentInsert = errors.New("appsettings: concurrent insert won the row")
-
-// lockSettings reads app settings for mutation inside a
-// transaction, holding a row lock until that transaction ends,
-// so the last-write-wins check and the write that follows it
-// are serialized. Soft-deleted rows are included.
-func lockSettings(ctx context.Context, id uuid.UUID) (models.AppSettings, error) {
-	return model.Query[models.AppSettings]().
-		WhereEq("id", id).
-		LockForUpdate().
-		First(ctx)
-}
-
-// normalizeTime truncates t to the connection's timestamp
-// precision. Bound timestamps are truncated on the way to the
-// database, so an untruncated incoming client_updated_at
-// would otherwise compare newer than its own stored form on
-// every replay.
-func normalizeTime(ctx context.Context, t time.Time) time.Time {
-	return t.Truncate(db.From(ctx).TimePrecision())
+	return syncstore.SoftDelete[models.AppSettings, *models.AppSettings](ctx, id, clientUpdatedAt, ErrNotFound)
 }

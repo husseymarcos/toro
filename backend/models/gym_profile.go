@@ -30,3 +30,21 @@ type GymProfile struct {
 func (GymProfile) Alive(q *model.Builder[GymProfile]) *model.Builder[GymProfile] {
 	return Alive(q)
 }
+
+// SyncID returns the row's client-generated UUID (syncstore.Record).
+func (m *GymProfile) SyncID() uuid.UUID { return m.ID }
+
+// SyncClientUpdatedAt returns the client write time (syncstore.Record).
+func (m *GymProfile) SyncClientUpdatedAt() time.Time { return m.ClientUpdatedAt }
+
+// SetSyncClientUpdatedAt stamps the client write time (syncstore.Record).
+func (m *GymProfile) SetSyncClientUpdatedAt(t time.Time) { m.ClientUpdatedAt = t }
+
+// SyncDeletedAt returns the soft-delete tombstone (syncstore.Record).
+func (m *GymProfile) SyncDeletedAt() *time.Time { return m.DeletedAt }
+
+// SetSyncDeletedAt stamps the soft-delete tombstone (syncstore.Record).
+func (m *GymProfile) SetSyncDeletedAt(t *time.Time) { m.DeletedAt = t }
+
+// SyncUpdatedAt returns the server-managed update time (syncstore.Record).
+func (m *GymProfile) SyncUpdatedAt() time.Time { return m.UpdatedAt }
