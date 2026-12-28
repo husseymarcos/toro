@@ -479,6 +479,68 @@ public enum WorkoutLogging {
             .sorted { $0.orderIndex < $1.orderIndex }
     }
 
+    // MARK: - Next-set label (rest timer)
+
+    /// What comes after completing the set `setID` (#36): the next
+    /// incomplete set of the same exercise past the completed one
+    /// (`Set 2`), else the first incomplete set of a later exercise
+    /// (`Bench Press · Set 1`), else — completing sets out of order
+    /// can leave earlier sets pending — the first incomplete set
+    /// anywhere, wrapping back to earlier exercises. `Finish
+    /// workout` when nothing is incomplete. A set absent from the
+    /// workout (or a workout with no such exercise) reads `Next
+    /// set`, matching the logger view's former fallback. Exercise
+    /// names come from `exerciseNamesByID`; a missing candidate
+    /// name reads `Next exercise`.
+    public static func nextSetLabel(
+        afterSetID setID: UUID, in workout: WorkoutDTO,
+        exerciseNamesByID: [UUID: String]
+    ) -> String {
+        func incompleteSets(
+            of exercise: WorkoutExerciseDTO
+        ) -> [WorkoutSetDTO] {
+            exercise.workoutSets
+                .filter { $0.deletedAt == nil && $0.completedAt == nil }
+                .sorted {
+                    ($0.setIndex, $0.id.uuidString)
+                        < ($1.setIndex, $1.id.uuidString)
+                }
+        }
+        let ordered = workout.workoutExercises
+            .filter { $0.deletedAt == nil }
+            .sorted { $0.orderIndex < $1.orderIndex }
+        guard let owner = ordered.first(where: { exercise in
+                  exercise.workoutSets.contains { $0.id == setID }
+              }),
+              let completed = owner.workoutSets.first(where: { $0.id == setID })
+        else { return "Next set" }
+        if let next = incompleteSets(of: owner)
+            .first(where: { $0.setIndex > completed.setIndex }) {
+            return "Set \(next.setIndex + 1)"
+        }
+        for candidate in ordered
+        where candidate.orderIndex > owner.orderIndex {
+            if let first = incompleteSets(of: candidate).first {
+                let name = exerciseNamesByID[candidate.exerciseId]
+                    ?? "Next exercise"
+                return "\(name) · Set \(first.setIndex + 1)"
+            }
+        }
+        // Wrap-around: completing out of order may leave earlier
+        // sets (or earlier sets of this exercise) still pending.
+        for candidate in ordered {
+            if let first = incompleteSets(of: candidate).first {
+                if candidate.id == owner.id {
+                    return "Set \(first.setIndex + 1)"
+                }
+                let name = exerciseNamesByID[candidate.exerciseId]
+                    ?? "Next exercise"
+                return "\(name) · Set \(first.setIndex + 1)"
+            }
+        }
+        return "Finish workout"
+    }
+
     /// Set order for display (#34) within one superset group: its
     /// members, in workout order, alternate set by set (first set
     /// of each member, then second, …). Each entry identifies one
